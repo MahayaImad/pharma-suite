@@ -135,7 +135,7 @@ Il n'y a **pas** de `make dev` / `make test` / `make api-client`.
 - Logs : `loguru`, avec pont depuis `logging` stdlib
 - Scheduler : `apscheduler`, timezone `Africa/Algiers` (segmentation ABC/XYZ mensuelle)
 - Calcul : `numpy`, `pandas` (prévision des commandes, `services/prevision/`)
-- `anthropic` (SDK) — utilisé par le chatbot texte→SQL
+- `anthropic` (SDK 2.x) — utilisé par Choufly (texte→SQL en lecture seule)
 
 ## Conventions du code existant
 
@@ -191,12 +191,12 @@ router au passage.
 | `grh_presence` | présence mensuelle auto-détectée + overrides manuels |
 | `tasks` | tâches assignées aux employés |
 | `sms` | passerelle SMS avec file d'attente |
-| `chatbot` | question en français → SQL → réponse formatée |
 | `modules/calendrier` | gardes, Ramadan et Aïd, jours fériés — **premier module au format cible** (`app/modules/calendrier/` : router, service, repository, schemas ; réponses `{data, error}`) |
 | `modules/alertes` | `GET /alertes` : ce qui demande une action, par urgence (aujourd'hui, cette semaine, à surveiller), recalculé à chaque lecture depuis le Stock, le suivi des livraisons, les tensions et les propositions à confirmer ; rien n'est stocké. Chaque alerte porte une action (commander, ouvrir un écran, confirmer une tension). Écran mobile `/alertes` (design « par priorité » : filtres par famille, « En bref » à droite sur PC). |
 | `modules/inventaire` | Inventaire tournant (migration 018) : liste du jour figée (`inventaire_liste`, 20 produits par défaut) — suspects d'abord (à 0 dans EASYPHARM mais vendus dans les 30 jours), puis les produits dont le dernier comptage dépasse la fréquence de leur classe (A 30, B 90, C 180 jours, réglages `inventaire_*`) ; comptages (`inventaire_comptages`, un par produit et par jour, stock EASYPHARM figé, écart valorisé, cause) ; « à corriger dans EASYPHARM » jusqu'à ce qu'on coche (PharmaSuite n'écrit jamais dans EASYPHARM) ; exactitude du mois. Écran mobile `/inventaire` (design « liste du jour » : − / + ou saisie, ✓, cause de l'écart, « Compter un autre produit »). |
 | `modules/paie` | Salaire **brut** du mois (titulaire seulement) : part fixe (`services/paie/part_fixe.py`, règle 7 : base et ancienneté au prorata, transport et panier par jour de présence effective, heures sup saisies, retenue d'absence) + prime de rendement (`performance_mensuelle`). `GET /paie/{a}/{m}`, `PUT /paie/{a}/{m}/heures-sup/{id}`, `POST /paie/{a}/{m}/valider` (bulletin versionné, `paie_bulletins`), `PUT /paie/employes/{id}` (poste, entrée, sortie, heure de début, dans la paie), `POST /paie/employes/importer` (fiches depuis les utilisateurs d'EASYPHARM, `groupware` ; une fiche existante garde poste et dates). Migration 021. Règles : `docs/04-paie-regles.md`. Écran mobile `/paie`, `/paie/:id` (titulaire : menu latéral sur PC, Préférences sur portable ; design « liste + bulletin avec radar » : part fixe ligne par ligne, plancher et mérite, radar des critères face à la moyenne de l'équipe (100), tableau des critères, heures sup, recalcul des primes, validation). |
 | `modules/categories` | Catégories de prime (titulaire, migration 023) : `GET /categories/{a}/{m}` (enveloppe, CA et montant par catégorie, « sans catégorie » au taux princeps, dernier classement), `…/laboratoires` (triés par CA du mois, `PUT /categories/laboratoires/{id}` marque générique), `…/produits` (vendus sans catégorie ou classés à la main), `PUT /categories/produits/{id}` (choix à la main, `nomenclature.categorie_manuelle`, jamais écrasé ; null rend à l'automatique), `POST /categories/classer` (générique++ si marge moyenne des lots > seuil `categories_seuil_generique_plus`, générique si laboratoire générique, princeps sinon ; tracé dans `categories_classements`). Écran mobile `/preferences/categories` (design « tout sur une page »). |
+| `modules/choufly` | **Choufly**, questions en français sur les données (titulaire seulement, migration 024) : Claude (`ia.py`, `claude-opus-5-5`, sortie structurée) traduit la question en une requête SQL et dit comment la présenter (titre, colonnes typées, graphique) ; la requête est contrôlée (`securite.py` : une seule instruction SELECT/WITH, ni mot-clé d'écriture ni fonction système), encapsulée (`LIMIT` 501), exécutée sur une connexion à part en transaction `READ ONLY`, `SET LOCAL ROLE choufly_lecture`, `statement_timeout` 5 s, toujours annulée. Une erreur ou un refus du contrôle : un seul essai de correction. Résultat mis en forme ici (chiffres clés, tableau, graphique), **jamais envoyé à l'API**. Prompt : colonnes réelles lues dans la base + notes et règles métier (`contexte.py`). Journal `choufly_journal` (question, SQL, nombre de lignes, erreur, gardée), jamais les résultats. `GET /choufly/etat`, `POST /choufly/questions` (`precedente_id` pour une question de suite), `GET /choufly/questions` (historique), `GET /choufly/questions/{id}` (relance sans IA), `PUT …/{id}/garde`. |
 | `modules/commandes` | proposition du soir par fournisseur (méthode du rejeu, `services/prevision/`), brouillons, validation (titulaire ou employé désigné), bon WhatsApp, budget du mois — format cible. Tables `commandes`, `commandes_lignes`, `fournisseurs_commande`, `commandes_valideurs` (migration 012). Écran mobile `/commandes` (design « épuré, deux volets » : grossistes en lignes compactes à gauche, panier à droite avec filtres, ⇄ changer de générique, glisser une ligne sur un autre grossiste sur PC, volet d'actions sur portable ; barre fixe du bas). Préférences › Fournisseurs et validation : tous les fournisseurs (inactif par défaut sans commande depuis 30 jours), type, WhatsApp, employés valideurs. Génériques par code DCI (`services/prevision/generiques.py`, migration 013) : classe chronique (`classe_maladie`) → toutes les marques, sinon les plus vendues ; section « Génériques » de la fiche produit. Stratégie **mini / maxi** (`proposition.decider_minmax`, migration 014) : taille d'ordonnance, lot habituel minimal, couverture par classe ABC, DCI interchangeables calculées ensemble ; produits en tension détectés puis confirmés (`produits_tension`, Préférences › Produits en tension). « Pourquoi cette quantité ? » (`GET /commandes/calcul/{id}`, `scripts.expliquer_quantite`). Suivi des livraisons (`rapprochement.py`, `GET /commandes/suivi`) : réceptions EASYPHARM rapprochées des lignes envoyées (attendue, livrée, partielle, manquante), « en cours » et budget engagé réduits au reste à recevoir, taux de service par grossiste ; écran `/commandes/livraisons` (onglet « Livraisons », vue « par produit » avec bouton « Autre grossiste ») et `/commandes/livraisons/commandes[/:id]` (vue « par commande », deux volets, « Recommander chez un autre grossiste »). Grossiste préféré par produit (`produits_fournisseur_prefere`, migration 016, `PUT /commandes/preferes/{id}`) : proposé après un changement de grossiste, il remplace le fournisseur du dernier achat. Écran Stock aligné sur ce mini / maxi quand le calcul est prêt (`service.seuils_si_prets`, non bloquant ; bloc `commande` de `/stock/{id}/indicateurs`, `aligne_commandes` de `/stock/a-traiter`), seuils simples sinon. « Commander » (écran Stock, fiche) : `POST /commandes/ajouter`, ajoute au brouillon du jour du fournisseur principal (son panier proposé est préparé au besoin). |
 
 ## Pièges connus (ne pas se faire avoir)
@@ -215,7 +215,7 @@ router au passage.
 - **Aucun secret n'a de valeur par défaut** dans `app/core/config.py`
   (corrigé le 2026-11-17). L'API refuse de démarrer sans `DB_PASSWORD`,
   `SECRET_KEY` (32 caractères au moins) et `SYNC_AGENT_PASSWORD` ;
-  `ANTHROPIC_API_KEY` vide désactive le chatbot. **La clé Anthropic committée
+  `ANTHROPIC_API_KEY` vide désactive Choufly. **La clé Anthropic committée
   dans le commit initial reste dans l'historique Git : elle doit être
   révoquée dans la console Anthropic.**
 - **Paie en `Decimal` de bout en bout** (corrigé le 2026-11-18) : enveloppe
@@ -251,12 +251,14 @@ router au passage.
 - **Docstring fausse dans `_calc_enveloppe_prime`** : elle annonce
   `'gentype:generique_remb' → generique = 1 AND remb_cvm = 1`, alors que le SQL
   filtre sur `nomenclature.categorie = 'generique++'`.
-- **Le chatbot envoie des données à l'API Anthropic** : schéma complet de la
-  base, SQL généré et jusqu'à 50 lignes de résultats, sur des tables qui
-  contiennent des noms de clients et des instances d'ordonnance. C'est en
-  contradiction directe avec la règle de confidentialité ci-dessous —
-  **tranché** : voir Partie 4, règle 6. `chatbot.py` n'est pas déployable en
-  production tant que ce n'est pas corrigé.
+- **Choufly ne doit jamais envoyer de résultat à l'API Anthropic** (règle 6) :
+  seulement la question, la structure de la base et la requête SQL. L'ancien
+  `chatbot.py`, qui envoyait jusqu'à 50 lignes de résultats, a été supprimé le
+  2026-12-10. La lecture seule tient à trois barrières : contrôle de la requête
+  (`modules/choufly/securite.py`), transaction `READ ONLY` sous le rôle
+  `choufly_lecture` (sans `users` ni `groupware`), délai de 5 s. Une table créée
+  plus tard est lisible par ce rôle (privilèges par défaut) : si elle contient
+  un secret, lui retirer le droit (`REVOKE SELECT … FROM choufly_lecture`).
 
 ---
 
@@ -330,8 +332,8 @@ Valables dans les deux parties, sans exception.
 
 - **Confidentialité patient.** Aucune donnée patient ou d'ordonnance ne sort du
   réseau local vers une API tierce. Pour tout traitement d'ordonnance, proposer
-  une solution locale (OCR on-premise). *Le chatbot viole cette règle
-  aujourd'hui — correctif spécifié en Partie 4, règle 6.*
+  une solution locale (OCR on-premise). Choufly la respecte : ses résultats
+  restent sur place (Partie 4, règle 6).
 - **Secrets.** Ne jamais committer de `.env`, de dump SQL, de données réelles
   d'employés, ni de clé API en dur dans le code.
 - **Argent.** Toujours `Numeric`, jamais `float`, ni en base ni dans les
@@ -489,8 +491,9 @@ métadonnées, pas des données patient. Ce sont **les résultats** qui doivent
 de l'implémentation : liste blanche de colonnes autorisées, ou formatage local
 des résultats sans troisième appel au modèle.
 
-Tant que ce n'est pas corrigé, considérer `chatbot.py` comme **non déployable
-en production**.
+**Fait le 2026-12-10** : `chatbot.py` est remplacé par le module
+`modules/choufly`, qui retient la seconde piste — les résultats sont mis en
+forme localement, rien n'est renvoyé au modèle.
 
 ### 7. Part fixe — **débloquée, reste à implémenter**
 
@@ -541,7 +544,7 @@ Dans l'ordre de dépendance :
 4. ~~Plancher (règle 4)~~ — fait le 2026-11-18.
 5. ~~Historiser les recalculs~~ — fait le 2026-11-18 (migration 020 :
    `primes_calculs` et `primes_calculs_lignes`, `GET /performance/primes/{a}/{m}/historique`).
-6. Assainir `chatbot.py` (règle 6).
+6. ~~Assainir `chatbot.py` (règle 6)~~ — fait le 2026-12-10 (Choufly).
 7. ~~Part fixe (règle 7)~~ — fait le 2026-11-18 (module `paie`, migration 021).
 8. ~~Écran Paie~~ — fait le 2026-11-18 (`mobile/lib/features/paie/`).
 

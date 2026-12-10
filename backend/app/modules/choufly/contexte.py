@@ -1,28 +1,14 @@
+"""Ce que Choufly dit à Claude : la structure de la base et les règles métier.
+
+Seules des métadonnées partent vers l'API Anthropic : noms de tables et de
+colonnes, notes sur leur sens, la question posée et la requête SQL générée.
+Jamais les résultats (règle 6 de CLAUDE.md).
+
+Les colonnes réelles sont lues dans la base (`colonnes_lisibles`) ; les notes
+ci-dessous, reprises de l'ancien chatbot, en donnent le sens.
 """
-Chatbot IA — Text-to-SQL avec Claude API
-L'utilisateur pose une question en français → Claude génère le SQL →
-exécution PostgreSQL → Claude formate la réponse.
-"""
-import json
-import re
-from typing import Any
 
-import anthropic
-from fastapi import APIRouter, Depends, HTTPException
-from loguru import logger
-from pydantic import BaseModel
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.core.config import settings
-from app.core.database import get_db
-from app.core.security import get_current_user
-
-router = APIRouter(prefix="/chatbot", tags=["chatbot"])
-
-# ── Schéma condensé injecté dans le prompt système ───────────────────────────
-
-_SCHEMA = """
+NOTES_SCHEMA = """
 ## TABLES DE LA BASE DE DONNÉES (pharmacie algérienne — logiciel PharmaSuite)
 
 ─── VENTES ───────────────────────────────────────────────────────────────────
@@ -157,7 +143,7 @@ id BIGINT PK, depense VARCHAR (libellé catégorie)
 ─── RESSOURCES HUMAINES / PERFORMANCE ───────────────────────────────────────
 
 ### employes
-id INT PK, username VARCHAR (= groupware.utilisateur),
+id INT PK, username VARCHAR (= sorties.utilisateur),
 nom VARCHAR, prenom VARCHAR, poste VARCHAR (ex: Pharmacien, Caissier),
 date_entree DATE, actif BOOLEAN, eligible_prime BOOLEAN
 
@@ -177,15 +163,9 @@ prime_calculee NUMERIC, valide BOOLEAN
 id INT PK, annee INT, mois INT, mode_prime VARCHAR ('yoy' ou 'fixe'),
 objectif_benefice NUMERIC, pct_enveloppe_prime NUMERIC,
 enveloppe_calculee NUMERIC
-
-─── PARAMÉTRAGE ──────────────────────────────────────────────────────────────
-
-### groupware  (comptes utilisateurs du logiciel)
-id BIGINT PK, utilisateur VARCHAR, nom VARCHAR, prenom VARCHAR,
-role INT (1=admin, autres=rôles limités), actif SMALLINT (1=actif 0=inactif)
 """
 
-_BUSINESS_RULES = """
+REGLES_METIER = """
 ## RÈGLES MÉTIER IMPORTANTES
 
 1. sorties.type :
@@ -211,7 +191,7 @@ _BUSINESS_RULES = """
 7. Les dates sont au format DATE PostgreSQL (YYYY-MM-DD).
    Utiliser CURRENT_DATE, DATE_TRUNC, EXTRACT selon les besoins.
 
-8. Toujours ajouter LIMIT 200 sauf si la question porte sur des agrégats (COUNT, SUM, AVG...).
+8. Pas besoin de LIMIT : Choufly plafonne lui-même le nombre de lignes (500).
 
 9. nomenclature.de_equiv — code de classification DTC intégré au produit.
    Format : "NNXnnn"  ex: "10A167"
@@ -288,174 +268,137 @@ _BUSINESS_RULES = """
     7 à 9 mois : ep.peremption_date > CURRENT_DATE + INTERVAL '180 days'
                  AND ep.peremption_date <= CURRENT_DATE + INTERVAL '270 days'
     Source : entrees_produits WHERE stock > 0 AND bloque = 0
+## RÈGLES MÉTIER AJOUTÉES DEPUIS (paie, présence, commandes, stock)
+
+15. CA « comme la prime » : SUM(sp.qte_sortie * sp.prix_vente) sur sorties_produits
+    joint à sorties, en excluant les avoirs : s.type IS DISTINCT FROM 'A'.
+    Préférer cette définition quand on parle de CA d'un mois ou d'enveloppe de prime.
+
+16. Catégories de prime (nomenclature.categorie) : 'princeps', 'generique', 'generique++'.
+    Un produit sans catégorie (NULL ou autre valeur) compte comme princeps :
+    COALESCE(n.categorie, 'princeps'). nomenclature.categorie_manuelle = true : choisie
+    à la main. Taux dans prime_taux_config (taux_pct, en %, actif) : princeps 0,5,
+    générique 1, générique++ 3. Enveloppe = Σ CA de la catégorie × taux_pct / 100.
+    laboratoires.is_generique marque un laboratoire générique. Historique des
+    classements : categories_classements.
+
+17. Employés : employes (username = sorties.utilisateur = sorties_produits.utilisateur,
+    poste_code → postes_travail.code, date_entree, date_sortie, heure_debut, actif,
+    eligible_prime). Comptes exclus des primes (non nominatifs) : 'VENTE', 'amine',
+    'azzedine', 'administrateur', 'Administrateur'.
+    Deux tables « postes » : postes = postes de caisse (ordinateurs) ; postes_travail =
+    métiers (salaire_base, vend_au_comptoir). Salaires de base : pharmacien assistant
+    42 000, caissier 40 000, préparateur 35 000 DA.
+
+18. Présence : déduite des ventes. Un employé est présent un jour s'il a au moins une
+    ligne dans sorties avec utilisateur = son username ce jour-là. Corrections à la main
+    dans presences_overrides (employe_id, date, statut : present, absent, conge, retard,
+    maladie) — elles priment sur la déduction. Retard : première vente plus de
+    paie_tolerance_retard_min (45) minutes après l'heure de début (employes.heure_debut,
+    sinon le réglage paie_heure_debut en minutes depuis minuit). Week-end : vendredi.
+    Pour un poste qui ne vend pas au comptoir (préparateur), un jour sans vente n'est
+    pas une absence (« à confirmer »).
+
+19. Calendrier : jours fériés fixes 1/1, 1/5, 19/6, 5/7, 1/11, plus holidays (date, label)
+    et evenements_calendrier (type 'ramadan', 'aid_fitr', 'aid_adha', date_debut,
+    date_fin). Gardes : gardes (date, type 'soiree' | '24h' | 'jour', confirme, annulee).
+
+20. Paie : paie_bulletins (employe_id, annee, mois, version, part_fixe, part_variable,
+    brut, valide_le) — prendre la plus grande version par employé et par mois.
+    Heures supplémentaires saisies : paie_heures_sup. Primes de rendement :
+    performance_mensuelle (prime_calculee, score_global n'est PAS une note sur 100 :
+    c'est une part relative de l'équipe) ; historique des calculs : primes_calculs et
+    primes_calculs_lignes. Poids des critères par poste : kpi_poids_poste.
+    Brut seulement : ni CNAS ni IRG dans PharmaSuite.
+
+21. Réglages chiffrés : reglages_stock (cle, valeur). Exemples : budget_mensuel_commandes,
+    couverture_a_jours / _b_ / _c_, couverture_tension_jours, delai_livraison_jours,
+    paie_transport_jour (300), paie_panier_jour (600), paie_anciennete_an (1 000),
+    paie_anciennete_plafond (15 000), inventaire_jours_a / _b_ / _c_.
+
+22. Commandes PharmaSuite : commandes (jour, id_fournisseur → fournisseurs.id, statut
+    'brouillon' | 'validee' | 'envoyee' | 'annulee', valide_par, envoye_le) et
+    commandes_lignes (id_commande, id_nom, qte, qte_proposee, prix_achat). Montant d'une
+    commande = Σ qte × prix_achat. Grossistes : fournisseurs_commande (type 'pharma' |
+    'para', actif, whatsapp). Grossiste préféré d'un produit : produits_fournisseur_prefere.
+    Les réceptions réelles restent dans entrees / entrees_produits (EASYPHARM).
+
+23. Produits en tension (pénurie, quota) : produits_tension (id_nom, tension, confirme,
+    source 'detection' | 'saisie'). Consommables (usage interne, pas vendus) :
+    produits_consommables (consommable, confirme). Génériques par DCI : generiques_groupes,
+    generiques_choix ; maladies chroniques : classe_maladie.
+
+24. Inventaire tournant : inventaire_liste (jour, id_nom, rang, raison) = produits à
+    compter ce jour-là ; inventaire_comptages (jour, id_nom, stock_theorique,
+    stock_compte, ecart, valeur_ecart en DA, cause 'casse' | 'perime' | 'saisie' |
+    'vol' | 'inconnu', corrige = corrigé dans EASYPHARM). Exactitude d'un mois = part
+    des comptages sans écart.
+
+25. Historique du stock : historique_stock_jour (stock de fin de journée par produit).
+    Stock courant : nomenclature.stock ; lots : entrees_produits (stock > 0, peremption_date).
 """
 
-_SQL_SYSTEM = f"""Tu es un expert SQL PostgreSQL pour une pharmacie algérienne (logiciel PharmaSuite).
-Ta SEULE tâche est de générer une requête SELECT PostgreSQL valide et optimisée.
+CONSIGNES = """Tu es Choufly, l'assistant de données d'une pharmacie d'officine en Algérie
+(logiciel PharmaSuite, base PostgreSQL 16). Le titulaire te pose une question
+en français (parfois en darija) ; tu réponds par UNE requête SQL qui y répond,
+et par la façon de présenter son résultat.
 
-CONTRAINTES ABSOLUES :
-- Retourne UNIQUEMENT le SQL brut, sans explications, sans markdown, sans ```sql.
-- La requête doit commencer par SELECT ou WITH.
-- N'utilise que des tables et colonnes qui existent dans le schéma ci-dessous.
-- Ajoute LIMIT 200 sur toute requête qui retourne des lignes (sauf agrégats purs).
-- Utilise des alias clairs (AS ca_total, AS nb_ventes, etc.).
-- En cas d'ambiguïté, privilégie l'interprétation la plus utile pour un pharmacien.
+La requête :
+- une seule instruction, qui commence par SELECT ou WITH, sans point-virgule ;
+- lecture seule : jamais INSERT, UPDATE, DELETE, SELECT INTO, ni fonction
+  système (pg_*, set_config, dblink, lo_*…) ; elle serait refusée ;
+- seulement les tables et colonnes de la liste « Colonnes réelles » ;
+- des noms de colonnes de résultat courts et en français, en snake_case ;
+- trie le résultat dans l'ordre le plus utile (le plus grand d'abord pour un
+  classement, chronologique pour une évolution) ;
+- montants en dinars (DA), arrondis à 2 décimales ; pourcentages exprimés de
+  0 à 100 (12.5 pour 12,5 %), arrondis à 1 décimale ;
+- « le mois dernier », « cette semaine » : calcule les bornes depuis la date
+  du jour donnée dans la question, avec des dates explicites.
 
-{_SCHEMA}
-{_BUSINESS_RULES}"""
+Tu ne vois jamais le résultat : il reste dans la pharmacie. Décris-le donc par
+ses colonnes, dans l'ordre du SELECT :
+- type « montant » (DA), « nombre », « pourcentage », « date » ou « texte » ;
+- graphique : « barres » pour un classement ou une comparaison (une colonne
+  texte puis une colonne chiffrée), « courbe » pour une évolution dans le
+  temps (une colonne date ou mois puis une colonne chiffrée), « aucun » sinon.
 
-_FORMAT_SYSTEM = """Tu es l'assistant analytique de la pharmacie PharmaSuite.
-Tu reçois une question en français, la requête SQL exécutée, et les résultats bruts.
-Formule une réponse claire, concise et utile en français.
-- Mets en valeur les chiffres importants.
-- Si les résultats sont vides, explique ce que cela signifie métier.
-- Ne montre pas le SQL dans ta réponse (sauf si l'utilisateur le demande explicitement).
-- Sois direct : commence par la réponse, puis les détails si nécessaire.
-- Pour les montants, utilise le format "1 234 567 DA"."""
+titre : court, comme un titre de rapport (« Top 5 des laboratoires —
+novembre 2026 »). comprehension : en une ou deux phrases, ce que tu as compris
+et les choix faits (période, ce qui est compté ou exclu).
 
+Si la question ne porte pas sur les données de la pharmacie, ou si la base ne
+permet pas d'y répondre, laisse sql vide et explique pourquoi dans refus (sinon
+refus est vide)."""
 
-# ── Modèles Pydantic ──────────────────────────────────────────────────────────
-
-class ChatMessage(BaseModel):
-    role: str   # "user" | "assistant"
-    content: str
-
-class ChatRequest(BaseModel):
-    question: str
-    history: list[ChatMessage] = []
-
-class ChatResponse(BaseModel):
-    answer: str
-    sql: str
-    rows_count: int
-    error: str | None = None
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-_FORBIDDEN = re.compile(
-    r'\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|GRANT|REVOKE|COPY|EXECUTE)\b',
-    re.IGNORECASE,
-)
-
-def _validate_sql(sql: str) -> None:
-    """Lève ValueError si le SQL n'est pas un SELECT safe."""
-    stripped = sql.strip().upper()
-    if not (stripped.startswith("SELECT") or stripped.startswith("WITH")):
-        raise ValueError("La requête doit commencer par SELECT ou WITH.")
-    if _FORBIDDEN.search(sql):
-        raise ValueError("Requête non autorisée (modification de données interdite).")
-
-
-def _serialize(rows: list[dict]) -> str:
-    """Sérialise les résultats pour le prompt (Decimal, date, etc.)."""
-    return json.dumps(rows, default=str, ensure_ascii=False, indent=None)
+FORMAT_REPONSE = {
+    "type": "object",
+    "properties": {
+        "sql": {"type": "string"},
+        "titre": {"type": "string"},
+        "comprehension": {"type": "string"},
+        "colonnes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "nom": {"type": "string"},
+                    "libelle": {"type": "string"},
+                    "type": {"type": "string", "enum": ["montant", "nombre", "pourcentage", "date", "texte"]},
+                },
+                "required": ["nom", "libelle", "type"],
+                "additionalProperties": False,
+            },
+        },
+        "graphique": {"type": "string", "enum": ["aucun", "barres", "courbe"]},
+        "refus": {"type": "string"},
+    },
+    "required": ["sql", "titre", "comprehension", "colonnes", "graphique", "refus"],
+    "additionalProperties": False,
+}
 
 
-def _build_history_messages(history: list[ChatMessage]) -> list[dict]:
-    """Garde les 6 derniers échanges pour le contexte."""
-    return [{"role": m.role, "content": m.content} for m in history[-6:]]
-
-
-# ── Endpoint ──────────────────────────────────────────────────────────────────
-
-@router.post("/query", response_model=ChatResponse)
-async def chatbot_query(
-    req: ChatRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_user),
-):
-    if not settings.anthropic_api_key:
-        raise HTTPException(status_code=503, detail="Clé API Claude non configurée.")
-
-    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
-
-    # ── Étape 1 : générer le SQL ──────────────────────────────────────────────
-    history_msgs = _build_history_messages(req.history)
-    step1_messages = history_msgs + [{"role": "user", "content": req.question}]
-
-    try:
-        sql_response = await client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=1024,
-            temperature=0,
-            system=_SQL_SYSTEM,
-            messages=step1_messages,
-        )
-        sql = sql_response.content[0].text.strip()
-    except Exception as e:
-        logger.error(f"Chatbot step1 error: {e}")
-        raise HTTPException(status_code=502, detail=f"Erreur Claude API : {e}")
-
-    # ── Validation SQL ────────────────────────────────────────────────────────
-    try:
-        _validate_sql(sql)
-    except ValueError as e:
-        return ChatResponse(
-            answer=f"Je n'ai pas pu générer une requête sécurisée pour cette question. ({e})",
-            sql=sql,
-            rows_count=0,
-            error=str(e),
-        )
-
-    # ── Étape 2 : exécuter le SQL ─────────────────────────────────────────────
-    rows: list[dict[str, Any]] = []
-    db_error: str | None = None
-    try:
-        result = await db.execute(text(sql))
-        keys = list(result.keys())
-        rows = [dict(zip(keys, row)) for row in result.fetchall()]
-    except Exception as e:
-        db_error = str(e)
-        logger.warning(f"Chatbot SQL error: {e}\nSQL: {sql}")
-
-    if db_error:
-        # Tenter une correction automatique
-        try:
-            fix_response = await client.messages.create(
-                model="claude-sonnet-4-6",
-                max_tokens=1024,
-                temperature=0,
-                system=_SQL_SYSTEM,
-                messages=step1_messages + [
-                    {"role": "assistant", "content": sql},
-                    {"role": "user", "content": f"Cette requête a produit l'erreur PostgreSQL suivante : {db_error}\nCorrige-la et retourne uniquement le SQL corrigé."},
-                ],
-            )
-            sql = fix_response.content[0].text.strip()
-            _validate_sql(sql)
-            result = await db.execute(text(sql))
-            keys = list(result.keys())
-            rows = [dict(zip(keys, row)) for row in result.fetchall()]
-            db_error = None
-        except Exception as e2:
-            logger.error(f"Chatbot SQL correction failed: {e2}")
-            return ChatResponse(
-                answer="Je n'ai pas réussi à exécuter la requête sur la base de données. Essayez de reformuler votre question.",
-                sql=sql,
-                rows_count=0,
-                error=str(e2),
-            )
-
-    # ── Étape 3 : formater la réponse ─────────────────────────────────────────
-    results_text = _serialize(rows[:50])  # max 50 lignes dans le prompt
-    format_user_content = (
-        f"Question : {req.question}\n\n"
-        f"SQL exécuté :\n{sql}\n\n"
-        f"Résultats ({len(rows)} ligne(s)) :\n{results_text}"
-    )
-
-    try:
-        format_response = await client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=1024,
-            temperature=0.3,
-            system=_FORMAT_SYSTEM,
-            messages=[{"role": "user", "content": format_user_content}],
-        )
-        answer = format_response.content[0].text.strip()
-    except Exception as e:
-        logger.error(f"Chatbot step3 error: {e}")
-        answer = f"Requête exécutée ({len(rows)} résultat(s)), mais impossible de formater la réponse."
-
-    return ChatResponse(answer=answer, sql=sql, rows_count=len(rows))
+def systeme(colonnes_reelles: str) -> str:
+    """Prompt système, stable d'une question à l'autre (mis en cache)."""
+    return (f"{CONSIGNES}\n\n## Colonnes réelles (seules utilisables)\n{colonnes_reelles}\n\n"
+            f"## Notes sur les tables\n{NOTES_SCHEMA}\n{REGLES_METIER}")

@@ -2,7 +2,7 @@ from fastapi import APIRouter
 from app.api.v1 import auth, sync, dashboard, stock, ventes, achats, clients, caisse, chifa
 from app.api.v1.performance import router as performance_router
 from app.api.v1.kpis import router as kpis_router
-from app.api.v1.chatbot import router as chatbot_router
+from app.modules.choufly.router import router as choufly_router
 from app.api.v1.finance import router as finance_router
 from app.api.v1.crm import router as crm_router
 from app.api.v1.sms import router as sms_router
@@ -28,7 +28,7 @@ router.include_router(caisse.router)
 router.include_router(chifa.router)
 router.include_router(performance_router)
 router.include_router(kpis_router)
-router.include_router(chatbot_router)
+router.include_router(choufly_router)
 router.include_router(finance_router)
 router.include_router(crm_router)
 router.include_router(sms_router)

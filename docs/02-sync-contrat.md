@@ -168,8 +168,8 @@ TIMESTAMPTZ et `utilisateur_validation` VARCHAR(50) (migration `022`),
 `Suppression manuelle`, parsé par l'agent depuis `instance_produits_trt.info_trt`).
 
 > 🔒 Cette table contient des données patient. Elle est explicitement citée par
-> la règle 6 de CLAUDE.md comme devant être exclue de ce que `chatbot.py` envoie
-> à l'API Anthropic.
+> la règle 6 de CLAUDE.md : Choufly peut la lire, mais ses résultats ne
+> quittent jamais la pharmacie (seule la requête SQL part vers l'API Anthropic).
 
 #### `nomenclature_chifa` — nomenclature CNAS
 `≈ identique` · PK `id` BIGINT · **Mutable (référentiel)**

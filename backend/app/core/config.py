@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     sync_agent_username: str = "sync_agent"
     sync_agent_password: str = ""
 
-    # Claude API (chatbot) : vide = chatbot désactivé
+    # Claude API (Choufly) : vide = Choufly désactivé
     anthropic_api_key: str = ""
 
     # Origines autorisées à appeler l'API depuis un navigateur (CORS), séparées

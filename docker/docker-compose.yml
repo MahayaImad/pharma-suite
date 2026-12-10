@@ -64,8 +64,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans docker/.env}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY manquant dans docker/.env}
       SYNC_AGENT_PASSWORD: ${SYNC_AGENT_PASSWORD:?SYNC_AGENT_PASSWORD manquant dans docker/.env}
-      # Vide par défaut : chatbot désactivé (non déployable en production
-      # tant que ses résultats sortent du réseau local, voir CLAUDE.md).
+      # Vide par défaut : Choufly désactivé. Seules la question et la structure
+      # de la base partent vers l'API ; les résultats restent ici.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Origines autorisées à appeler l'API depuis un navigateur ; vide en
       # production (l'application web passe par nginx, même origine).
