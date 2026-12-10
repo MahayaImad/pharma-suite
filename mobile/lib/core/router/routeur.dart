@@ -12,6 +12,7 @@ import '../../features/inventaire/presentation/ecran_inventaire.dart';
 import '../../features/paie/presentation/ecran_paie.dart';
 
 import '../../features/categories/presentation/ecran_categories.dart';
+import '../../features/choufly/presentation/ecran_choufly.dart';
 import '../../features/preferences/presentation/ecran_preferences.dart';
 import '../../features/reglages/presentation/ecran_consommables.dart';
 import '../../features/reglages/presentation/ecran_reglages.dart';
@@ -121,6 +122,14 @@ GoRouter construireRouteur({String depart = '/stock', bool Function()? connecte,
           ),
         ),
       ],
+    ),
+    // Choufly : titulaire seulement, comme la paie (menu latéral sur PC,
+    // Préférences sur portable).
+    GoRoute(
+      path: '/choufly',
+      pageBuilder: (context, etat) => const NoTransitionPage(
+        child: Coquille(emplacement: '/choufly', child: EcranChoufly()),
+      ),
     ),
     GoRoute(
       path: '/preferences',

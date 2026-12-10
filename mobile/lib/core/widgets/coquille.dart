@@ -40,6 +40,7 @@ class Coquille extends StatelessWidget {
 
   bool get _dansPreferences => emplacement.startsWith('/preferences');
   bool get _dansPaie => emplacement.startsWith('/paie');
+  bool get _dansChoufly => emplacement.startsWith('/choufly');
 
   @override
   Widget build(BuildContext context) {
@@ -51,10 +52,11 @@ class Coquille extends StatelessWidget {
         body: Row(
           children: [
             _MenuLateral(
-              index: _dansPreferences || _dansPaie ? null : _index,
+              index: _dansPreferences || _dansPaie || _dansChoufly ? null : _index,
               surChoix: aller,
               preferencesActives: _dansPreferences,
               paieActive: _dansPaie,
+              chouflyActif: _dansChoufly,
             ),
             const VerticalDivider(),
             Expanded(child: child),
@@ -64,7 +66,7 @@ class Coquille extends StatelessWidget {
     }
     // Sur portable, les préférences s'ouvrent en plein écran, avec un retour :
     // elles ne sont pas une section de la barre du bas.
-    if (_dansPreferences || _dansPaie) return child;
+    if (_dansPreferences || _dansPaie || _dansChoufly) return child;
     return Scaffold(
       body: child,
       bottomNavigationBar: NavigationBar(
@@ -86,12 +88,14 @@ class _MenuLateral extends ConsumerWidget {
     required this.surChoix,
     required this.preferencesActives,
     this.paieActive = false,
+    this.chouflyActif = false,
   });
 
   final int? index;
   final ValueChanged<int> surChoix;
   final bool preferencesActives;
   final bool paieActive;
+  final bool chouflyActif;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -138,6 +142,14 @@ class _MenuLateral extends ConsumerWidget {
               icone: paieActive ? Icons.payments : Icons.payments_outlined,
               actif: paieActive,
               surAppui: () => context.go('/paie'),
+            ),
+          // Choufly lit toutes les données : titulaire seulement.
+          if (titulaire)
+            _Lien(
+              libelle: 'Choufly',
+              icone: chouflyActif ? Icons.query_stats : Icons.query_stats_outlined,
+              actif: chouflyActif,
+              surAppui: () => context.go('/choufly'),
             ),
           const Spacer(),
           const Divider(),

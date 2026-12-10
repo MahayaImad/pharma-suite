@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../categories/presentation/entree_categories.dart';
+import '../../choufly/presentation/entree_choufly.dart';
 import '../../paie/presentation/entree_paie.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -75,12 +76,14 @@ class EcranPreferences extends ConsumerWidget {
                   const EntreeFournisseurs(),
                   const SizedBox(height: 10),
                   const EntreeTensions(),
-                  // Paie et catégories de prime : titulaire seulement.
+                  // Paie, catégories de prime et Choufly : titulaire seulement.
                   if (ref.watch(sessionProvider)?.profil.role == 'admin') ...[
                     const SizedBox(height: 10),
                     const EntreePaie(),
                     const SizedBox(height: 10),
                     const EntreeCategories(),
+                    const SizedBox(height: 10),
+                    const EntreeChoufly(),
                   ],
                   const SizedBox(height: 28),
                   // Seul accès à la déconnexion sur portable (le menu latéral est sur PC).
