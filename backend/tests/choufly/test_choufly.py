@@ -19,6 +19,7 @@ from app.core.security import get_current_user
 from app.modules.choufly.ia import Traduction
 from app.modules.choufly.repository import ChouflyRepository
 from app.modules.choufly.router import router, traducteur
+from app.modules.choufly.service import ChouflyService
 
 utilisateur: dict = {}
 
@@ -58,6 +59,12 @@ async def base():
     async with AsyncSession(engine, expire_on_commit=False) as db:
         await db.execute(text("DELETE FROM choufly_journal"))
         await db.execute(text("DELETE FROM laboratoires WHERE id BETWEEN 970001 AND 970010"))
+        await db.execute(text("DELETE FROM clients WHERE id BETWEEN 970001 AND 970010"))
+        await db.execute(text("""
+            INSERT INTO clients (id, client, n_assure_chifa) VALUES
+            (970001, 'ZERROUKI Nadjib', '198712345678'), (970002, 'ZERROUKI Lamia', '199001112222')
+        """))
+        ChouflyService._repertoire = None   # relu avec les malades de test
         await db.execute(text("""
             INSERT INTO laboratoires (id, labo, is_generique) VALUES
             (970001, 'Choufly A', true), (970002, 'Choufly B', false), (970003, 'Choufly C', true)
@@ -66,7 +73,9 @@ async def base():
         yield engine, db
         await db.execute(text("DELETE FROM choufly_journal"))
         await db.execute(text("DELETE FROM laboratoires WHERE id BETWEEN 970001 AND 970010"))
+        await db.execute(text("DELETE FROM clients WHERE id BETWEEN 970001 AND 970010"))
         await db.commit()
+    ChouflyService._repertoire = None
     await engine.dispose()
 
 
@@ -238,3 +247,55 @@ async def test_desactive_sans_cle(base):
         assert (await client.get("/choufly/etat")).json()["data"]["actif"] is False
         r = await client.post("/choufly/questions", json={"question": "CA ?"})
         assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["error"]["message"]
+
+
+# ── Confidentialité : noms de malades et numéros d'assurance anonymisés ──────
+
+@pytest.mark.asyncio
+async def test_nom_et_numero_d_assurance_anonymises_avant_envoi(api, base):
+    client, simule = api
+    # Claude ne voit que les jetons et écrit sa requête avec eux.
+    simule.reponses.append(trad(
+        "SELECT client, n_assure_chifa FROM clients WHERE client ILIKE '%NOM_1%' AND client ILIKE '%NOM_2%' "
+        "AND n_assure_chifa = '19871234****'",
+        titre="Fiche de NOM_2 NOM_1",
+        colonnes=[{"nom": "client", "libelle": "Malade", "type": "texte"},
+                  {"nom": "n_assure_chifa", "libelle": "N° d'assuré", "type": "texte"}]))
+    question = "Quelle est la fiche de Nadjib Zerrouki, assuré 198712345678 ?"
+    r = await client.post("/choufly/questions", json={"question": question})
+    assert r.status_code == 200, r.text
+
+    envoye = simule.appels[0][1]
+    assert envoye == "Quelle est la fiche de NOM_1 NOM_2, assuré 19871234**** ?"
+    assert "zerrouki" not in envoye.lower() and "nadjib" not in envoye.lower() and "5678" not in envoye
+
+    # Ici, les vraies valeurs : la requête a trouvé le bon malade, l'écran les affiche.
+    d = r.json()["data"]
+    assert d["lignes"] == [["ZERROUKI Nadjib", "198712345678"]]
+    assert d["titre"] == "Fiche de Zerrouki Nadjib"
+    assert "'%Nadjib%'" in d["sql"] and "'198712345678'" in d["sql"]
+    _, db = base
+    j = (await db.execute(text("SELECT question, sql FROM choufly_journal"))).mappings().one()
+    assert j["question"] == question and "198712345678" in j["sql"]
+
+    # Question de suite : la question et la requête précédentes repartent masquées.
+    simule.reponses.append(trad("SELECT count(*) AS n FROM clients WHERE client ILIKE '%NOM_2%'"))
+    r = await client.post("/choufly/questions", json={"question": "Et combien de Zerrouki ?",
+                                                      "precedente_id": d["id"]})
+    assert r.json()["data"]["lignes"] == [[2]]
+    _, question_suite, (q_prec, sql_prec) = simule.appels[-1]
+    # Mêmes jetons que pour la question précédente (Nadjib = NOM_1, Zerrouki = NOM_2).
+    assert question_suite == "Et combien de NOM_2 ?"
+    assert "zerrouki" not in (q_prec + sql_prec).lower() and "nadjib" not in (q_prec + sql_prec).lower()
+    assert "198712345678" not in q_prec + sql_prec and "19871234****" in sql_prec
+
+
+@pytest.mark.asyncio
+async def test_erreur_renvoyee_a_claude_masquee_elle_aussi(api):
+    client, simule = api
+    # La valeur remise dans la requête provoque une erreur PostgreSQL qui la cite.
+    simule.reponses += [trad("SELECT client FROM clients WHERE id = 'NOM_1'"), trad("SELECT 1 AS ok")]
+    r = await client.post("/choufly/questions", json={"question": "Le client Zerrouki ?"})
+    assert r.status_code == 200, r.text
+    assert simule.appels[1][0] == "corriger"
+    assert "zerrouki" not in simule.appels[1][1].lower() and "NOM_1" in simule.appels[1][1]

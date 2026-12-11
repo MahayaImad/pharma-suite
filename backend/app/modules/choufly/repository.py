@@ -43,6 +43,36 @@ class ChouflyRepository:
 
     # ── Exécution ────────────────────────────────────────────────────────────
 
+    # ── Vocabulaire de l'anonymisation ───────────────────────────────────────
+
+    _SOURCES_NOMS = (
+        "SELECT client FROM clients", "SELECT nom_cvm FROM clients", "SELECT prenom_cvm FROM clients",
+        "SELECT client FROM instance_produits", "SELECT client FROM ordonnancier",
+        "SELECT porteur FROM ordonnancier",
+        "SELECT client FROM sorties WHERE date >= current_date - 730",
+    )
+    _SOURCES_EXCLUS = (
+        "SELECT nom FROM nomenclature", "SELECT labo FROM nomenclature", "SELECT famille FROM nomenclature",
+        "SELECT labo FROM laboratoires", "SELECT nom FROM employes", "SELECT prenom FROM employes",
+        "SELECT username FROM employes", "SELECT nom FROM groupware", "SELECT prenom FROM groupware",
+        "SELECT utilisateur FROM groupware",
+    )
+
+    async def _valeurs(self, requetes: tuple[str, ...]) -> set[str]:
+        valeurs: set[str] = set()
+        for requete in requetes:
+            try:
+                async with self.db.begin_nested():   # table absente : on passe, sans casser la session
+                    r = await self.db.execute(text(f"SELECT DISTINCT v FROM ({requete}) AS t(v) WHERE v <> ''"))
+                    valeurs.update(v for (v,) in r.all() if v)
+            except Exception:
+                continue
+        return valeurs
+
+    async def vocabulaire_anonymisation(self) -> tuple[set[str], set[str]]:
+        """(noms de malades, mots à ne jamais masquer : produits, laboratoires, employés)."""
+        return await self._valeurs(self._SOURCES_NOMS), await self._valeurs(self._SOURCES_EXCLUS)
+
     async def executer(self, requete: str, plafond: int) -> tuple[list[str], list[tuple], int]:
         """Exécute une requête déjà contrôlée : (colonnes, lignes, durée en ms).
 

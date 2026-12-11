@@ -66,3 +66,32 @@ def test_chiffres_cles_et_graphique():
     assert graphique_possible("barres", cols, 3) == "barres"
     assert graphique_possible("barres", cols, 1) == "aucun"
     assert graphique_possible("courbe", list(reversed(cols)), 3) == "aucun"
+
+
+# ── Chaînes, commentaires : le contenu d'une chaîne est inerte ───────────────
+
+def test_mot_cle_dans_une_chaine_accepte():
+    sql = "SELECT * FROM clients WHERE client ILIKE '%Lock Set%' OR client = 'Delete ''Do'''"
+    assert valider_sql(sql) == sql
+
+
+def test_quote_dans_un_commentaire_ne_cache_rien():
+    with pytest.raises(RequeteRefusee, match="pg_read_file"):
+        valider_sql("SELECT 1 -- it's\n, pg_read_file('/etc/passwd')")
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT E'abc'",
+    "SELECT 1 /* commentaire */",
+    "SELECT 'non fermée",
+    'SELECT "non ferme FROM t',
+])
+def test_ecritures_ambigues_refusees(sql):
+    with pytest.raises(RequeteRefusee):
+        valider_sql(sql)
+
+
+def test_point_virgule_dans_une_chaine_accepte_mais_pas_dehors():
+    assert valider_sql("SELECT 'a;b'") == "SELECT 'a;b'"
+    with pytest.raises(RequeteRefusee):
+        valider_sql("SELECT 'a'; SELECT 2")

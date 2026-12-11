@@ -39,6 +39,47 @@ _RE_FONCTIONS = re.compile(
 LONGUEUR_MAX = 8000
 
 
+def decouper(requete: str) -> list[tuple[str, str]]:
+    """Découpe la requête en morceaux (« chaine », « code ») : les chaînes '…'
+    (apostrophe doublée '' comprise) d'un côté, le reste de l'autre. Les
+    identifiants "…" et les commentaires -- restent du code ; un commentaire
+    /* … */ (imbricable en PostgreSQL) est refusé. Lève `RequeteRefusee` sur une
+    chaîne ou un identifiant non fermé."""
+    morceaux: list[tuple[str, str]] = []
+    code, i, n = [], 0, len(requete)
+    while i < n:
+        c = requete[i]
+        if c in "'\"":
+            j = i + 1
+            while True:
+                k = requete.find(c, j)
+                if k < 0:
+                    raise RequeteRefusee("Chaîne de caractères non fermée." if c == "'" else "Identifiant non fermé.")
+                if k + 1 < n and requete[k + 1] == c:
+                    j = k + 2
+                    continue
+                break
+            if c == "'":
+                morceaux.append(("code", "".join(code)))
+                morceaux.append(("chaine", requete[i:k + 1]))
+                code = []
+            else:
+                code.append(requete[i:k + 1])
+            i = k + 1
+        elif requete.startswith("--", i):
+            k = requete.find("\n", i)
+            k = n if k < 0 else k
+            code.append(requete[i:k])
+            i = k
+        elif requete.startswith("/*", i):
+            raise RequeteRefusee("Commentaires /* … */ non acceptés.")
+        else:
+            code.append(c)
+            i += 1
+    morceaux.append(("code", "".join(code)))
+    return [m for m in morceaux if m[1]]
+
+
 def valider_sql(sql: str) -> str:
     """Renvoie la requête nettoyée (point-virgule final retiré) ou lève `RequeteRefusee`."""
     requete = (sql or "").strip()
@@ -50,16 +91,24 @@ def valider_sql(sql: str) -> str:
         raise RequeteRefusee("Requête trop longue.")
     if not re.match(r"(select|with)\b", requete, re.IGNORECASE):
         raise RequeteRefusee("Seules les requêtes de lecture (SELECT ou WITH) sont acceptées.")
-    if ";" in requete:
+    # Le contenu des chaînes '…' est inerte : on le retire avant les contrôles,
+    # pour qu'un nom de malade remis dans la requête (« Lock », « Set »…) ne soit
+    # pas pris pour un mot-clé. Les chaînes E'…' (échappements par \) pourraient
+    # tromper ce découpage : refusées.
+    code = "".join("''" if genre == "chaine" else re.sub(r"--[^\n]*", " ", texte)
+                   for genre, texte in decouper(requete))
+    if re.search(r"(?<![\w'\"])e''", code, re.IGNORECASE):
+        raise RequeteRefusee("Écriture de la requête non acceptée (chaîne E'…').")
+    if ";" in code:
         raise RequeteRefusee("Une seule requête à la fois.")
     # Identifiants en échappement Unicode (U&"…") et chaînes $$…$$ : de quoi
     # cacher un nom de fonction au filtre.
-    if re.search(r"\bu&['\"]", requete, re.IGNORECASE) or "$" in requete:
+    if re.search(r"\bu&['\"]", code, re.IGNORECASE) or "$" in code:
         raise RequeteRefusee("Écriture de la requête non acceptée (U& ou $).")
-    mot = _RE_MOTS.search(requete)
+    mot = _RE_MOTS.search(code)
     if mot:
         raise RequeteRefusee(f"Mot-clé non autorisé en lecture seule : {mot.group(1).upper()}.")
-    fonction = _RE_FONCTIONS.search(requete)
+    fonction = _RE_FONCTIONS.search(code)
     if fonction:
         raise RequeteRefusee(f"Fonction ou objet système non autorisé : {fonction.group(1)}.")
     return requete

@@ -5,11 +5,17 @@ la requête revient, passe le contrôle (`securite.valider_sql`), puis tourne en
 lecture seule sous le rôle `choufly_lecture`. Le résultat reste ici : il est
 mis en forme localement (chiffres clés, tableau, graphique) et n'est jamais
 envoyé à l'API. Le journal garde la question et la requête, pas le résultat.
+
+Ce qui part vers Claude est anonymisé (`anonymisation.py`) : noms de malades
+remplacés mot par mot par NOM_n, numéros d'assurance sans leurs quatre derniers
+chiffres ; les vraies valeurs sont remises ici, dans la requête, avant de
+l'exécuter.
 """
 from __future__ import annotations
 
 from datetime import date, datetime, time
 from decimal import Decimal
+from time import monotonic
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
@@ -17,11 +23,13 @@ from loguru import logger
 from sqlalchemy.exc import DBAPIError
 
 from app.modules.choufly import contexte
+from app.modules.choufly.anonymisation import Masque, Repertoire
 from app.modules.choufly.ia import IaIndisponible, Traduction
 from app.modules.choufly.repository import ChouflyRepository
 from app.modules.choufly.securite import RequeteRefusee, valider_sql
 
 PLAFOND_LIGNES = 500
+DUREE_REPERTOIRE = 3600  # secondes : les noms de malades sont relus toutes les heures
 LONGUEUR_QUESTION = 500
 TYPES = ("montant", "nombre", "pourcentage", "date", "texte")
 GRAPHIQUES = ("aucun", "barres", "courbe")
@@ -125,6 +133,8 @@ def colonnes_texte(colonnes: list[tuple[str, str, str]]) -> str:
 
 class ChouflyService:
     _systeme: Optional[str] = None  # partagé : la structure change rarement
+    _repertoire: Optional[Repertoire] = None
+    _repertoire_le: float = 0.0
 
     def __init__(self, repo: ChouflyRepository, utilisateur: dict, traducteur: Any = None):
         self.repo = repo
@@ -147,6 +157,16 @@ class ChouflyService:
             ChouflyService._systeme = contexte.systeme(colonnes_texte(await self.repo.colonnes_lisibles()))
         return ChouflyService._systeme
 
+    async def _masque(self) -> Masque:
+        """Un masque neuf par question, sur le répertoire des noms (relu toutes les heures)."""
+        if ChouflyService._repertoire is None or monotonic() - ChouflyService._repertoire_le > DUREE_REPERTOIRE:
+            noms, exclus = await self.repo.vocabulaire_anonymisation()
+            colonnes = await self.repo.colonnes_lisibles()
+            exclus |= {t for t, _, _ in colonnes} | {c for _, c, _ in colonnes}
+            ChouflyService._repertoire = Repertoire(noms, exclus)
+            ChouflyService._repertoire_le = monotonic()
+        return Masque(ChouflyService._repertoire)
+
     async def etat(self) -> dict:
         self._titulaire()
         role = await self.repo.role_pret()
@@ -158,8 +178,12 @@ class ChouflyService:
             raison = "Rôle choufly_lecture absent : lancer « alembic upgrade head »."
         return {"actif": actif, "raison": raison, "suggestions": SUGGESTIONS, "plafond_lignes": PLAFOND_LIGNES}
 
-    async def _executer(self, sql: str) -> tuple[str, list[str], list[tuple], int]:
+    async def _executer(self, sql: str, masque: Optional[Masque] = None) -> tuple[str, list[str], list[tuple], int]:
+        """Contrôle la requête telle que Claude l'a écrite (avec ses jetons), puis
+        remet les vraies valeurs dans ses chaînes et l'exécute."""
         requete = valider_sql(sql)
+        if masque is not None:
+            requete = masque.restaurer_sql(requete)
         colonnes, lignes, duree = await self.repo.executer(requete, PLAFOND_LIGNES + 1)
         return requete, colonnes, lignes, duree
 
@@ -193,32 +217,33 @@ class ChouflyService:
         if len(question) > LONGUEUR_QUESTION:
             raise ErreurChoufly("question", f"Question trop longue ({LONGUEUR_QUESTION} caractères au plus).", 422)
         await self._pret()
+        masque = await self._masque()
         precedente = None
         if precedente_id is not None:
             p = await self.repo.entree(precedente_id)
             if p and p.get("sql"):
-                precedente = (p["question"], p["sql"])
+                precedente = (masque.masquer(p["question"]), masque.masquer(p["sql"]))
             else:
                 precedente_id = None
         systeme = await self._prompt()
         aujourdhui = datetime.now(_ALGER).date().isoformat()
 
         try:
-            t = await self.traducteur.traduire(systeme, question, aujourdhui, precedente)
+            t = await self.traducteur.traduire(systeme, masque.masquer(question), aujourdhui, precedente)
         except IaIndisponible as e:
             raise ErreurChoufly("ia", str(e), 502) from e
 
         if t.refus or not t.sql.strip():
-            message = t.refus or "Choufly n'a pas trouvé comment répondre à cette question."
+            message = masque.restaurer(t.refus) or "Choufly n'a pas trouvé comment répondre à cette question."
             await self.repo.journaliser(par=self.qui, question=question, precedente_id=precedente_id,
-                                        comprehension=t.comprehension, erreur=message)
+                                        comprehension=masque.restaurer(t.comprehension), erreur=message)
             raise ErreurChoufly("hors_sujet", message, 422)
 
         # Un seul essai de correction : contrôle refusé ou erreur PostgreSQL.
         erreur = None
         for essai in range(2):
             try:
-                sql, noms, lignes, duree = await self._executer(t.sql)
+                sql, noms, lignes, duree = await self._executer(t.sql, masque)
                 erreur = None
                 break
             except RequeteRefusee as e:
@@ -228,27 +253,32 @@ class ChouflyService:
             if essai == 0:
                 logger.info(f"Choufly : correction demandée ({erreur})")
                 try:
-                    t = await self.traducteur.corriger(systeme, t, erreur)
+                    # L'erreur peut citer une valeur remise dans la requête : masquée elle aussi.
+                    t = await self.traducteur.corriger(systeme, t, masque.masquer(erreur))
                 except IaIndisponible as e:
                     raise ErreurChoufly("ia", str(e), 502) from e
                 if t.refus or not t.sql.strip():
-                    erreur = t.refus or erreur
+                    erreur = masque.restaurer(t.refus) or erreur
                     break
 
-        presentation = {"colonnes": t.colonnes, "graphique": t.graphique}
+        # Ce qui s'affiche et se journalise ici : avec les vraies valeurs.
+        titre, comprehension = masque.restaurer(t.titre), masque.restaurer(t.comprehension)
+        colonnes = [{**c, "libelle": masque.restaurer(c.get("libelle"))} for c in (t.colonnes or [])]
+        presentation = {"colonnes": colonnes, "graphique": t.graphique}
         if erreur:
+            sql_reel = masque.restaurer_sql(t.sql)
             await self.repo.journaliser(par=self.qui, question=question, precedente_id=precedente_id,
-                                        titre=t.titre, comprehension=t.comprehension, sql=t.sql,
+                                        titre=titre, comprehension=comprehension, sql=sql_reel,
                                         presentation=presentation, erreur=erreur)
-            raise ErreurChoufly("requete", f"La requête n'a pas pu être exécutée : {erreur}", 422, sql=t.sql)
+            raise ErreurChoufly("requete", f"La requête n'a pas pu être exécutée : {erreur}", 422, sql=sql_reel)
 
         entree = await self.repo.journaliser(
-            par=self.qui, question=question, precedente_id=precedente_id, titre=t.titre,
-            comprehension=t.comprehension, sql=sql, presentation=presentation,
+            par=self.qui, question=question, precedente_id=precedente_id, titre=titre,
+            comprehension=comprehension, sql=sql, presentation=presentation,
             nb_lignes=min(len(lignes), PLAFOND_LIGNES), duree_ms=duree)
         entree["question"] = question
-        return self._reponse(entree, {"sql": sql, "titre": t.titre, "comprehension": t.comprehension,
-                                      "colonnes": t.colonnes, "graphique": t.graphique}, noms, lignes, duree)
+        return self._reponse(entree, {"sql": sql, "titre": titre, "comprehension": comprehension,
+                                      "colonnes": colonnes, "graphique": t.graphique}, noms, lignes, duree)
 
     async def relancer(self, id_: int) -> dict:
         """Ré-exécute la requête gardée dans le journal, sans repasser par l'IA."""

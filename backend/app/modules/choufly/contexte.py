@@ -356,6 +356,16 @@ La requête :
 - « le mois dernier », « cette semaine » : calcule les bornes depuis la date
   du jour donnée dans la question, avec des dates explicites.
 
+Confidentialité : chaque mot d'un nom de malade te parvient remplacé par un
+jeton NOM_1, NOM_2… (« NOM_1 NOM_2 » : prénom et nom d'une même personne, dans
+un ordre quelconque) ; les numéros d'assurance ont leurs quatre derniers
+chiffres en étoiles (« 12345678**** »). Utilise-les tels quels, entre
+apostrophes, dans la requête : un ILIKE par mot pour un nom
+(s.client ILIKE '%NOM_1%' AND s.client ILIKE '%NOM_2%'), l'égalité pour un
+numéro (c.n_assure_chifa = '12345678****'). Les vraies valeurs y sont remises
+dans la pharmacie avant l'exécution : ne les transforme pas (ni découpage, ni
+concaténation).
+
 Tu ne vois jamais le résultat : il reste dans la pharmacie. Décris-le donc par
 ses colonnes, dans l'ordre du SELECT :
 - type « montant » (DA), « nombre », « pourcentage », « date » ou « texte » ;
