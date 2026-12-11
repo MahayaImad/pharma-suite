@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/themes.dart';
+import 'logo_choufly.dart';
 
 /// Entrée « Choufly » des Préférences (titulaire) : seul accès à Choufly sur portable.
 class EntreeChoufly extends StatelessWidget {
@@ -22,15 +23,7 @@ class EntreeChoufly extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: context.schema.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.query_stats, color: context.schema.onPrimaryContainer),
-            ),
+            const LogoChoufly(taille: 42),
             const SizedBox(width: 14),
             Expanded(
               child: Column(

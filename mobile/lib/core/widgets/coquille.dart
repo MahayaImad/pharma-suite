@@ -6,6 +6,7 @@ import '../../features/connexion/application/session_controller.dart';
 import 'logo.dart';
 
 import '../theme/themes.dart';
+import '../../features/choufly/presentation/logo_choufly.dart';
 
 /// Une entrée de la navigation principale.
 class Destination {
@@ -147,7 +148,7 @@ class _MenuLateral extends ConsumerWidget {
           if (titulaire)
             _Lien(
               libelle: 'Choufly',
-              icone: chouflyActif ? Icons.query_stats : Icons.query_stats_outlined,
+              visuel: const LogoChoufly(taille: 22),
               actif: chouflyActif,
               surAppui: () => context.go('/choufly'),
             ),
@@ -169,10 +170,13 @@ class _MenuLateral extends ConsumerWidget {
 }
 
 class _Lien extends StatelessWidget {
-  const _Lien({required this.libelle, required this.icone, required this.actif, required this.surAppui});
+  const _Lien({required this.libelle, this.icone, this.visuel, required this.actif, required this.surAppui});
 
   final String libelle;
-  final IconData icone;
+  final IconData? icone;
+
+  /// Image à la place de l'icône (logo de Choufly).
+  final Widget? visuel;
   final bool actif;
   final VoidCallback surAppui;
 
@@ -191,7 +195,7 @@ class _Lien extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
-                Icon(icone, size: 21, color: couleur),
+                visuel ?? Icon(icone, size: 21, color: couleur),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(

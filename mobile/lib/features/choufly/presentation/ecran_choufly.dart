@@ -13,6 +13,7 @@ import '../../../domain/choufly.dart';
 import '../../../domain/format.dart';
 import '../../stock/presentation/elements_stock.dart';
 import '../application/choufly_providers.dart';
+import 'logo_choufly.dart';
 
 /// Largeur à partir de laquelle « Mes questions » s'affiche à gauche.
 const _largeurDeuxVolets = 1000.0;
@@ -148,6 +149,8 @@ class _EnTete extends StatelessWidget {
     final portable = MediaQuery.sizeOf(context).width < largeurPc;
     return Row(
       children: [
+        LogoChoufly(taille: portable ? 30 : 40),
+        SizedBox(width: portable ? 6 : 10),
         const Text(
           'Choufly',
           style: TextStyle(fontFamily: 'Sora', fontSize: 24, fontWeight: FontWeight.w700),
@@ -387,12 +390,7 @@ class _Accueil extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 34),
     child: Column(
       children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(color: context.schema.primaryContainer, shape: BoxShape.circle),
-          child: Icon(Icons.query_stats, color: context.schema.onPrimaryContainer),
-        ),
+        const LogoChoufly(taille: 96),
         const SizedBox(height: 12),
         const Text('Posez une question sur vos données', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
         const SizedBox(height: 6),
