@@ -212,6 +212,22 @@ void main() {
     expect(find.text(dinars(4812350)), findsOneWidget);
   });
 
+  testWidgets('bouton « nouvelle question » : page vierge, plus de question de suite', (tester) async {
+    final api = FausseChouflyApi();
+    await _lancer(tester, api);
+    await _demander(tester, 'Top labos');
+    expect(find.byKey(const ValueKey('tableau-resultat')), findsOneWidget);
+
+    await _toucher(tester, find.byKey(const ValueKey('reinitialiser')));
+    expect(find.byKey(const ValueKey('tableau-resultat')), findsNothing);
+    expect(find.text('Posez une question sur vos données'), findsOneWidget);
+    final saisie = tester.widget<TextField>(find.byKey(const ValueKey('saisie-question')));
+    expect(saisie.controller!.text, isEmpty);
+
+    await _demander(tester, 'Et le CA total ?');
+    expect(api.appels.last, 'demander Et le CA total ? -');
+  });
+
   testWidgets('garder, copier le CSV', (tester) async {
     final api = FausseChouflyApi();
     String? copie;

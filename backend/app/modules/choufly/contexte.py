@@ -336,6 +336,32 @@ REGLES_METIER = """
 
 25. Historique du stock : historique_stock_jour (stock de fin de journée par produit).
     Stock courant : nomenclature.stock ; lots : entrees_produits (stock > 0, peremption_date).
+
+26. Malades chroniques Chifa : patients_chifa (une ligne par bénéficiaire = no_assure +
+    rang_ad ; rang_ad '00' assuré, '80' conjoint, autre enfant ; type_beneficiaire).
+    Ce sont les malades qui ont au moins 2 factures Chifa avec un médicament d'une classe
+    liée à une maladie chronique CNAS (traitement de 60 jours ou plus).
+    premiere_visite, derniere_visite, nb_visites, intervalle_moyen (jours entre deux
+    visites), prochain_visite_est (date de la prochaine visite attendue = dernière visite
+    + intervalle moyen), statut ('actif', 'occasionnel', 'nouveau', 'dormant' 6 à 18 mois
+    sans visite, 'perdu' plus de 18 mois), mt_total_assure, mt_total_officine (cumuls
+    sur toutes les visites), taux_remb_moyen, maladies (tableau de codes →
+    maladies_chroniques.code, libellé maladie, specialite, taux_cnas), classes_medicaments,
+    specialites, medicaments (tableaux de texte), calcule_le (date du dernier calcul).
+    - « n'a pas renouvelé / visite dépassée de N jours » :
+      prochain_visite_est < CURRENT_DATE - N ; retard en jours = CURRENT_DATE - prochain_visite_est ;
+      exclure statut 'perdu' sauf demande contraire.
+    - montant moyen d'une ordonnance (visite) :
+      ROUND((COALESCE(mt_total_assure,0) + COALESCE(mt_total_officine,0)) / NULLIF(nb_visites,0), 2).
+    - nom des maladies : unnest(maladies) joint à maladies_chroniques.code, puis string_agg.
+    - nom du malade (facultatif) : clients.client où clients.n_assure_chifa = patients_chifa.no_assure
+      (LEFT JOIN : beaucoup de malades n'ont pas de fiche client).
+    Factures Chifa détaillées : factures_chifa (no_assure, date_fact, mt_assure, mt_officine,
+    annule = 0 pour les factures valables).
+
+27. Numéros d'assurance dans le résultat : sélectionne-les tels quels, dans une colonne
+    dont le nom contient « assure » (ex. no_assure) ; Choufly masque lui-même leurs quatre
+    derniers chiffres à l'affichage.
 """
 
 CONSIGNES = """Tu es Choufly, l'assistant de données d'une pharmacie d'officine en Algérie

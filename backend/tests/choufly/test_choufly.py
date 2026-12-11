@@ -60,6 +60,7 @@ async def base():
         await db.execute(text("DELETE FROM choufly_journal"))
         await db.execute(text("DELETE FROM laboratoires WHERE id BETWEEN 970001 AND 970010"))
         await db.execute(text("DELETE FROM clients WHERE id BETWEEN 970001 AND 970010"))
+        await db.execute(text("DELETE FROM patients_chifa WHERE no_assure LIKE '9700%'"))
         await db.execute(text("""
             INSERT INTO clients (id, client, n_assure_chifa) VALUES
             (970001, 'ZERROUKI Nadjib', '198712345678'), (970002, 'ZERROUKI Lamia', '199001112222')
@@ -74,6 +75,7 @@ async def base():
         await db.execute(text("DELETE FROM choufly_journal"))
         await db.execute(text("DELETE FROM laboratoires WHERE id BETWEEN 970001 AND 970010"))
         await db.execute(text("DELETE FROM clients WHERE id BETWEEN 970001 AND 970010"))
+        await db.execute(text("DELETE FROM patients_chifa WHERE no_assure LIKE '9700%'"))
         await db.commit()
     ChouflyService._repertoire = None
     await engine.dispose()
@@ -269,9 +271,10 @@ async def test_nom_et_numero_d_assurance_anonymises_avant_envoi(api, base):
     assert envoye == "Quelle est la fiche de NOM_1 NOM_2, assuré 19871234**** ?"
     assert "zerrouki" not in envoye.lower() and "nadjib" not in envoye.lower() and "5678" not in envoye
 
-    # Ici, les vraies valeurs : la requête a trouvé le bon malade, l'écran les affiche.
+    # Ici, les vraies valeurs : la requête a trouvé le bon malade, l'écran les affiche
+    # (le numéro d'assurance, lui, reste masqué à l'écran).
     d = r.json()["data"]
-    assert d["lignes"] == [["ZERROUKI Nadjib", "198712345678"]]
+    assert d["lignes"] == [["ZERROUKI Nadjib", "19871234****"]]
     assert d["titre"] == "Fiche de Zerrouki Nadjib"
     assert "'%Nadjib%'" in d["sql"] and "'198712345678'" in d["sql"]
     _, db = base
@@ -299,3 +302,34 @@ async def test_erreur_renvoyee_a_claude_masquee_elle_aussi(api):
     assert r.status_code == 200, r.text
     assert simule.appels[1][0] == "corriger"
     assert "zerrouki" not in simule.appels[1][1].lower() and "NOM_1" in simule.appels[1][1]
+
+
+@pytest.mark.asyncio
+async def test_malades_chroniques_en_retard_numero_masque(api, base):
+    """La question des chroniques part entière (aucun mot pris pour un nom, même si un
+    client s'appelle « VISITE ») et le numéro d'assurance s'affiche masqué."""
+    client, simule = api
+    _, db = base
+    await db.execute(text("INSERT INTO clients (id, client) VALUES (970003, 'VISITE TRAITEMENT')"))
+    await db.execute(text("""
+        INSERT INTO patients_chifa (no_assure, rang_ad, statut, nb_visites, derniere_visite,
+                                    prochain_visite_est, mt_total_assure, mt_total_officine)
+        VALUES ('970012345678', '00', 'actif', 4, CURRENT_DATE - 60, CURRENT_DATE - 30, 2000, 6000)
+    """))
+    await db.commit()
+    from app.modules.choufly.service import ChouflyService as S
+    S._repertoire = None
+    simule.reponses.append(trad(
+        "SELECT no_assure, CURRENT_DATE - prochain_visite_est AS retard_jours, "
+        "ROUND((mt_total_assure + mt_total_officine) / NULLIF(nb_visites, 0), 2) AS montant_moyen "
+        "FROM patients_chifa WHERE prochain_visite_est < CURRENT_DATE - 15 AND statut <> 'perdu' "
+        "AND no_assure LIKE '9700%'",
+        colonnes=[{"nom": "no_assure", "libelle": "N° d'assuré", "type": "texte"},
+                  {"nom": "retard_jours", "libelle": "Retard (jours)", "type": "nombre"},
+                  {"nom": "montant_moyen", "libelle": "Montant moyen", "type": "montant"}]))
+    question = ("Quels malades chroniques en Chifa n'ont pas renouvelé leur traitement alors que leur "
+                "visite prévue est dépassée de plus de 15 jours, avec le montant moyen de leurs ordonnances ?")
+    r = await client.post("/choufly/questions", json={"question": question})
+    assert r.status_code == 200, r.text
+    assert simule.appels[0][1] == question
+    assert r.json()["data"]["lignes"] == [["97001234****", 30, 2000.0]]

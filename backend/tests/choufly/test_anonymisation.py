@@ -1,5 +1,5 @@
 """Anonymisation de ce qui part vers Claude : noms de malades et numéros d'assurance."""
-from app.modules.choufly.anonymisation import Masque, Repertoire, normaliser
+from app.modules.choufly.anonymisation import Masque, Repertoire, masquer_colonnes_assurance, normaliser
 from app.modules.choufly.securite import valider_sql
 
 REPERTOIRE = Repertoire(
@@ -86,3 +86,12 @@ def test_sans_nom_connu_rien_ne_change():
     m = Masque(Repertoire([]))
     assert m.masquer("CA du mois dernier") == "CA du mois dernier"
     assert m.restaurer_sql("SELECT 'x'") == "SELECT 'x'"
+
+
+def test_numeros_d_assurance_masques_dans_le_resultat_affiche():
+    lignes = [("ZERROUKI", "198712345678", "0555123456", 12345678), ("X", None, None, 1)]
+    noms = ["malade", "no_assure", "telephone", "n_assure_chifa"]
+    assert masquer_colonnes_assurance(noms, lignes) == [
+        ("ZERROUKI", "19871234****", "0555123456", "1234****"), ("X", None, None, 1)]
+    # Pas de colonne d'assurance : rien ne change.
+    assert masquer_colonnes_assurance(["a"], [("198712345678",)]) == [("198712345678",)]

@@ -55,6 +55,24 @@ novembre decembre lundi mardi mercredi jeudi vendredi samedi dimanche ordonnance
 credit credits dette dettes avance avances montant montants quantite quantites boite boites
 prix tarif remise remboursement rembourse facture factures bordereau bordereaux rejet rejets
 divers passager passagers comptoir anonyme inconnu client
+chronique chroniques maladie maladies traitement traitements visite visites prevue prevu prevues
+prevus renouvele renouvelee renouveles renouvelees renouveler renouvellement depasse depassee
+depasses depassees depasser retard retards attente attendu attendue relance relancer rappeler
+alors pas moi toi lui elle eux nous vous ils elles ont avoir etre fait faire font sont non oui
+ne ni mais car donc puis aussi encore deja jamais toujours souvent seulement surtout tres trop
+peu beaucoup assez bien mal bon bonne bons bonnes grand grande grands grandes petit petite
+nouveau nouveaux nouvelle nouvelles ancien anciens ancienne anciennes premier premiere premiers
+quelque quelques plusieurs aucun aucune ceux celles celui celle ici voici voila comme ainsi
+chiffre chiffres chiffree masque masquee etoile etoiles cache cachee nombre nombres valeur
+valeurs taux part parts pourcentage pourcent evolution compare comparer comparaison difference
+semestre trimestre trimestres periode periodes date dates heure heures matin soir nuit garde
+gardes ferie feries ramadan aid famille familles categorie categories classe classes dci dosage
+forme marque marques medicament medicaments ordonnancier assurance centre centres beneficiaire
+beneficiaires conjoint enfant enfants rang perdu perdus dormant dormants actif actifs inactif
+occasionnel occasionnels fidele fideles frequence passage passages dernierement recemment
+benefice benefices recette recettes depense depenses encaisse encaisses paye payes impaye
+impayes reste restant restants manque manquant manquants livraison livraisons livre livree
+inventaire comptage comptages ecart ecarts paie salaire salaires prime primes poste postes
 """.split()) | frozenset("""
 select from where and not group order having limit offset join left right inner outer full cross
 using case when then else end sum count avg min max round coalesce distinct between like ilike
@@ -167,3 +185,27 @@ class Masque:
     def restaurer(self, texte: str | None) -> str:
         """Titre, explication, libellés : le texte affiché avec les vraies valeurs."""
         return self._remplacer(texte or "", echapper=False)
+
+
+# ── Affichage du résultat ────────────────────────────────────────────────────
+
+_RE_COLONNE_ASSURANCE = re.compile(r"assur", re.IGNORECASE)
+_RE_NUMERO_SEUL = re.compile(r"\s*(\d{8,20})\s*")
+
+
+def masquer_numero(valeur: object) -> object:
+    """« 123456789012 » → « 12345678**** » ; toute autre valeur reste telle quelle."""
+    if valeur is None:
+        return None
+    m = _RE_NUMERO_SEUL.fullmatch(str(valeur))
+    return f"{m.group(1)[:-4]}****" if m else valeur
+
+
+def masquer_colonnes_assurance(noms: list[str], lignes: list[tuple]) -> list[tuple]:
+    """Numéros d'assurance du résultat masqués à l'écran (et dans le CSV) : colonnes
+    dont le nom contient « assur ». Le résultat ne quitte pas la pharmacie, mais le
+    numéro complet n'a pas à s'afficher."""
+    indices = {i for i, n in enumerate(noms) if _RE_COLONNE_ASSURANCE.search(n or "")}
+    if not indices:
+        return lignes
+    return [tuple(masquer_numero(v) if i in indices else v for i, v in enumerate(l)) for l in lignes]

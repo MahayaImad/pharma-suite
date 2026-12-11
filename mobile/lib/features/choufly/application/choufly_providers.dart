@@ -65,6 +65,12 @@ class ControleurChoufly extends Notifier<ResultatChoufly> {
     ref.invalidate(historiqueChouflyProvider);
   }
 
+  /// Repart d'une page vierge : la prochaine question n'est plus une question de suite.
+  void reinitialiser() {
+    if (state.enCours != null) return;
+    state = const ResultatChoufly();
+  }
+
   void effacerErreur() => state = state.copyWith(erreur: null);
 }
 

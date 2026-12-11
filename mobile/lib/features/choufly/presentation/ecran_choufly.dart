@@ -83,6 +83,13 @@ class _PrincipalState extends ConsumerState<_Principal> {
     ref.read(controleurChouflyProvider.notifier).demander(_saisie.text);
   }
 
+  /// Page remise à zéro : question effacée, plus de résultat ni de question de suite.
+  void _reinitialiser() {
+    _saisie.clear();
+    FocusScope.of(context).unfocus();
+    ref.read(controleurChouflyProvider.notifier).reinitialiser();
+  }
+
   @override
   Widget build(BuildContext context) {
     final resultat = ref.watch(controleurChouflyProvider);
@@ -96,7 +103,7 @@ class _PrincipalState extends ConsumerState<_Principal> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _EnTete(large: widget.large),
+                _EnTete(large: widget.large, surReinitialiser: resultat.enCours == null ? _reinitialiser : null),
                 const SizedBox(height: 14),
                 if (!widget.etat.actif) ...[
                   _Bandeau(
@@ -126,9 +133,9 @@ class _PrincipalState extends ConsumerState<_Principal> {
                 _Bandeau(
                   icone: Icons.shield_outlined,
                   texte: widget.large
-                      ? "Seule votre question et la structure de la base partent vers l'IA. "
-                            "Les résultats restent dans la pharmacie. N'écrivez pas de nom de patient."
-                      : "Les résultats restent dans la pharmacie. N'écrivez pas de nom de patient.",
+                      ? "Seule votre question et la structure de la base partent vers l'IA, noms de malades "
+                            "et numéros d'assurance masqués. Les résultats restent dans la pharmacie."
+                      : "Noms de malades masqués avant l'envoi. Les résultats restent dans la pharmacie.",
                   fond: context.etats.alerteDoux,
                   couleur: context.etats.alerte,
                 ),
@@ -142,8 +149,9 @@ class _PrincipalState extends ConsumerState<_Principal> {
 }
 
 class _EnTete extends ConsumerWidget {
-  const _EnTete({required this.large});
+  const _EnTete({required this.large, required this.surReinitialiser});
   final bool large;
+  final VoidCallback? surReinitialiser;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -160,6 +168,14 @@ class _EnTete extends ConsumerWidget {
         const SizedBox(width: 12),
         const Expanded(
           child: Align(alignment: AlignmentDirectional.centerStart, child: _LectureSeule()),
+        ),
+        IconButton(
+          key: const ValueKey('reinitialiser'),
+          tooltip: 'Nouvelle question (effacer la page)',
+          iconSize: 20,
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.restart_alt),
+          onPressed: surReinitialiser,
         ),
         if (!large)
           IconButton(
