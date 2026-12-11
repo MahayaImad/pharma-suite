@@ -8,7 +8,7 @@ import 'logo_choufly.dart';
 const signatureChoufly = 'by Synapse startup';
 
 /// Version affichée dans « À propos » (suivre `version` de pubspec.yaml).
-const versionChoufly = '1.0.1';
+const versionChoufly = '1.0.2';
 
 /// Vert de la marque Choufly (bouton, accents), assez sombre pour un texte blanc.
 const vertChoufly = Color(0xFF0B8A4C);

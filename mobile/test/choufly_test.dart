@@ -56,7 +56,7 @@ final _ca = ReponseChoufly(
 
 class FausseChouflyApi implements ChouflyApi {
   FausseChouflyApi({this.actif = true, this.echec});
-  final bool actif;
+  bool actif;
   ErreurChoufly? echec;
   final appels = <String>[];
   final gardees = <int>{};
@@ -268,6 +268,17 @@ void main() {
     expect(find.text('Choufly est désactivé : renseigner ANTHROPIC_API_KEY.'), findsOneWidget);
     final bouton = tester.widget<FilledButton>(find.byKey(const ValueKey('demander')));
     expect(bouton.onPressed, isNull);
+  });
+
+  testWidgets('clé ajoutée sur le serveur : ↺ relit l\'état et réactive Choufly', (tester) async {
+    final api = FausseChouflyApi(actif: false);
+    await _lancer(tester, api);
+    expect(find.text('Choufly est désactivé : renseigner ANTHROPIC_API_KEY.'), findsOneWidget);
+    api.actif = true;
+    await _toucher(tester, find.byKey(const ValueKey('reinitialiser')));
+    expect(find.text('Choufly est désactivé : renseigner ANTHROPIC_API_KEY.'), findsNothing);
+    final bouton = tester.widget<FilledButton>(find.byKey(const ValueKey('demander')));
+    expect(bouton.onPressed, isNotNull);
   });
 
   testWidgets('portable : 390 px, onglets, volet « Mes questions », retour', (tester) async {
