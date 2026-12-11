@@ -192,24 +192,50 @@ class Masque:
 
 
 # ── Affichage du résultat ────────────────────────────────────────────────────
+#
+# Règle : un résultat ne montre jamais le nom d'un malade ni son numéro
+# d'assurance. Claude a pour consigne de ne pas les sélectionner ; s'il le fait
+# quand même, ils sont remplacés ici par « Malade 1 », « Malade 2 »… (la même
+# valeur garde le même numéro), avant l'écran et le CSV.
 
-_RE_COLONNE_ASSURANCE = re.compile(r"assur", re.IGNORECASE)
-_RE_NUMERO_SEUL = re.compile(r"\s*(\d{8,20})\s*")
-
-
-def masquer_numero(valeur: object) -> object:
-    """« 123456789012 » → « 12345678**** » ; toute autre valeur reste telle quelle."""
-    if valeur is None:
-        return None
-    m = _RE_NUMERO_SEUL.fullmatch(str(valeur))
-    return f"{m.group(1)[:-4]}****" if m else valeur
+_RE_COLONNE_MALADE = re.compile(r"client|malade|patient|assur|porteur|beneficiaire|cvm", re.IGNORECASE)
+_RE_COLONNE_CHIFFREE = re.compile(r"^(nb|nombre|total|montant|ca|type|categorie|part|taux)(_|$)", re.IGNORECASE)
+_RE_NUMERO_SEUL = re.compile(r"\s*\d{8,20}\s*")
 
 
-def masquer_colonnes_assurance(noms: list[str], lignes: list[tuple]) -> list[tuple]:
-    """Numéros d'assurance du résultat masqués à l'écran (et dans le CSV) : colonnes
-    dont le nom contient « assur ». Le résultat ne quitte pas la pharmacie, mais le
-    numéro complet n'a pas à s'afficher."""
-    indices = {i for i, n in enumerate(noms) if _RE_COLONNE_ASSURANCE.search(n or "")}
-    if not indices:
-        return lignes
-    return [tuple(masquer_numero(v) if i in indices else v for i, v in enumerate(l)) for l in lignes]
+def _colonne_malade(nom: str) -> bool:
+    return bool(_RE_COLONNE_MALADE.search(nom or "")) and not _RE_COLONNE_CHIFFREE.search(nom or "")
+
+
+def _cellule_identifiante(valeur: object, colonne_malade: bool, repertoire: Repertoire | None) -> bool:
+    if isinstance(valeur, bool) or valeur is None:
+        return False
+    if isinstance(valeur, int):
+        return colonne_malade and len(str(abs(valeur))) >= 8          # n° d'assurance en nombre
+    if not isinstance(valeur, str) or not valeur.strip():
+        return False
+    if _RE_NUMERO_SEUL.fullmatch(valeur):
+        return True                                                 # n° d'assurance, partout
+    if colonne_malade:
+        return True
+    if repertoire is None:
+        return False
+    mots = [m for m in _mots(valeur) if len(m) >= LONGUEUR_MIN]
+    return bool(mots) and all(m in repertoire.mots for m in mots)  # cellule faite d'un nom de malade
+
+
+def pseudonymiser_resultat(noms: list[str], lignes: list[tuple],
+                           repertoire: Repertoire | None = None) -> list[tuple]:
+    """Noms de malades et numéros d'assurance du résultat remplacés par « Malade n »."""
+    colonnes = [_colonne_malade(n) for n in noms]
+    alias: dict[str, str] = {}
+
+    def un(v: object, i: int) -> object:
+        if not _cellule_identifiante(v, colonnes[i], repertoire):
+            return v
+        cle = normaliser(str(v)).strip()
+        if cle not in alias:
+            alias[cle] = f"Malade {len(alias) + 1}"
+        return alias[cle]
+
+    return [tuple(un(v, i) for i, v in enumerate(l)) for l in lignes]

@@ -354,8 +354,6 @@ REGLES_METIER = """
     - montant moyen d'une ordonnance (visite) :
       ROUND((COALESCE(mt_total_assure,0) + COALESCE(mt_total_officine,0)) / NULLIF(nb_visites,0), 2).
     - nom des maladies : unnest(maladies) joint à maladies_chroniques.code, puis string_agg.
-    - nom du malade (facultatif) : clients.client où clients.n_assure_chifa = patients_chifa.no_assure
-      (LEFT JOIN : beaucoup de malades n'ont pas de fiche client).
     Factures Chifa détaillées : factures_chifa (no_assure, date_fact, mt_assure, mt_officine,
     annule = 0 pour les factures valables).
 
@@ -369,17 +367,28 @@ REGLES_METIER = """
     C053, classes '06 B', '06 C', '06 F', '06 H') ; diabétiques ILIKE '%diab%' ;
     asthmatiques ILIKE '%asthm%'. Sans ligne dans classe_maladie pour la maladie voulue, se
     rabattre sur nomenclature_classification.designation de la classe (ex. 'ANTI-HYPERTENSEURS').
-    Un malade = s.id_client (hors 1, 2, 3, clients anonymes) avec s.client ; pour une vente
-    Chifa sans fiche client, le n° d'assuré vient de factures_chifa.no_facture =
-    s.no_facture_chifa (colonne no_assure). Une ligne par malade : nom ou n° d'assuré,
-    médicaments servis (string_agg DISTINCT sp.nom), montant, Chifa ou non.
+    Un malade = s.id_client (hors 1, 2, 3, clients anonymes) ; pour une vente Chifa sans
+    fiche client, factures_chifa.no_assure (factures_chifa.no_facture = s.no_facture_chifa).
+    Regroupe par ce malade sans afficher qui il est (règle 28) : une ligne par malade avec
+    son numéro d'ordre, les médicaments servis (string_agg DISTINCT sp.nom), le montant,
+    Chifa ou non.
     « ce jeudi », « jeudi » : le jeudi le plus récent, aujourd'hui compris
     (date du jour - ((ISODOW du jour - 4 + 7) % 7) jours) ; « jeudi dernier » : celui d'avant
     si aujourd'hui est jeudi. Le week-end est le vendredi (et le samedi pour certains).
 
-28. Numéros d'assurance dans le résultat : sélectionne-les tels quels, dans une colonne
-    dont le nom contient « assure » (ex. no_assure) ; Choufly masque lui-même leurs quatre
-    derniers chiffres à l'affichage.
+28. RÈGLE ABSOLUE — ni nom de malade ni numéro d'assurance dans le résultat.
+    Ne sélectionne JAMAIS (ni seules, ni concaténées, ni dans string_agg) les colonnes qui
+    désignent un malade : clients.client, clients.nom_cvm, clients.prenom_cvm,
+    clients.n_assure_chifa, clients.telephone, clients.adresse, sorties.client,
+    sorties_produits.client, instance_produits.client, ordonnancier.client,
+    ordonnancier.porteur, factures_chifa.no_assure, patients_chifa.no_assure.
+    Tu peux t'en servir pour filtrer (WHERE), joindre ou regrouper (GROUP BY, COUNT(DISTINCT …)).
+    Pour une liste de malades, désigne chacun par un numéro d'ordre :
+      ROW_NUMBER() OVER (ORDER BY <le critère du tri>) AS malade
+    puis les colonnes utiles (médicaments, montants, dates, retard, maladie…).
+    Dis-le dans comprehension (« les malades sont numérotés, sans nom »).
+    Choufly remplace de toute façon par « Malade n » tout nom ou numéro d'assurance qui
+    apparaîtrait dans le résultat.
 """
 
 CONSIGNES = """Tu es Choufly, l'assistant de données d'une pharmacie d'officine en Algérie

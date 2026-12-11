@@ -271,10 +271,10 @@ async def test_nom_et_numero_d_assurance_anonymises_avant_envoi(api, base):
     assert envoye == "Quelle est la fiche de NOM_1 NOM_2, assuré 19871234**** ?"
     assert "zerrouki" not in envoye.lower() and "nadjib" not in envoye.lower() and "5678" not in envoye
 
-    # Ici, les vraies valeurs : la requête a trouvé le bon malade, l'écran les affiche
-    # (le numéro d'assurance, lui, reste masqué à l'écran).
+    # La requête a trouvé le bon malade ; le résultat, lui, ne montre ni son nom ni son
+    # numéro d'assurance.
     d = r.json()["data"]
-    assert d["lignes"] == [["ZERROUKI Nadjib", "19871234****"]]
+    assert d["lignes"] == [["Malade 1", "Malade 2"]]
     assert d["titre"] == "Fiche de Zerrouki Nadjib"
     assert "'%Nadjib%'" in d["sql"] and "'198712345678'" in d["sql"]
     _, db = base
@@ -332,4 +332,4 @@ async def test_malades_chroniques_en_retard_numero_masque(api, base):
     r = await client.post("/choufly/questions", json={"question": question})
     assert r.status_code == 200, r.text
     assert simule.appels[0][1] == question
-    assert r.json()["data"]["lignes"] == [["97001234****", 30, 2000.0]]
+    assert r.json()["data"]["lignes"] == [["Malade 1", 30, 2000.0]]

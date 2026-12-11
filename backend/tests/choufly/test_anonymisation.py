@@ -1,5 +1,5 @@
 """Anonymisation de ce qui part vers Claude : noms de malades et numéros d'assurance."""
-from app.modules.choufly.anonymisation import Masque, Repertoire, masquer_colonnes_assurance, normaliser
+from app.modules.choufly.anonymisation import Masque, Repertoire, normaliser, pseudonymiser_resultat
 from app.modules.choufly.securite import valider_sql
 
 REPERTOIRE = Repertoire(
@@ -88,10 +88,21 @@ def test_sans_nom_connu_rien_ne_change():
     assert m.restaurer_sql("SELECT 'x'") == "SELECT 'x'"
 
 
-def test_numeros_d_assurance_masques_dans_le_resultat_affiche():
-    lignes = [("ZERROUKI", "198712345678", "0555123456", 12345678), ("X", None, None, 1)]
-    noms = ["malade", "no_assure", "telephone", "n_assure_chifa"]
-    assert masquer_colonnes_assurance(noms, lignes) == [
-        ("ZERROUKI", "19871234****", "0555123456", "1234****"), ("X", None, None, 1)]
-    # Pas de colonne d'assurance : rien ne change.
-    assert masquer_colonnes_assurance(["a"], [("198712345678",)]) == [("198712345678",)]
+def test_ni_nom_de_malade_ni_numero_d_assurance_dans_le_resultat():
+    noms = ["client", "no_assure", "medicaments", "beneficiaire_libre", "nb_clients", "type_client", "montant"]
+    lignes = [
+        ("BENALI MOHAMED", "198712345678", "DOLIPRANE", "Saidi Karim", 3, "Chifa", 1200),
+        ("benali mohamed", 198712345678, "Atlas Santé", None, 12, "Libre", 5),
+        ("SAIDI KARIM", "199001112222", "Sara", "x", 1, "Chifa", 7),
+    ]
+    assert pseudonymiser_resultat(noms, lignes, REPERTOIRE) == [
+        ("Malade 1", "Malade 2", "DOLIPRANE", "Malade 3", 3, "Chifa", 1200),
+        ("Malade 1", "Malade 2", "Atlas Santé", None, 12, "Libre", 5),
+        ("Malade 3", "Malade 4", "Sara", "Malade 5", 1, "Chifa", 7),
+    ]
+    # Hors colonne de malade : un nom de malade ou un numéro seul est remplacé quand même ;
+    # un produit, un employé, un montant restent.
+    assert pseudonymiser_resultat(["concat", "produit", "vendeur", "ca"],
+                                  [("Mohamed Benali", "DOLIPRANE", "Sara", 198712345678)], REPERTOIRE) == [
+        ("Malade 1", "DOLIPRANE", "Sara", 198712345678)]
+    assert pseudonymiser_resultat(["code"], [("198712345678",)]) == [("Malade 1",)]

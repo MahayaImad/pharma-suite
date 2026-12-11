@@ -23,7 +23,7 @@ from loguru import logger
 from sqlalchemy.exc import DBAPIError
 
 from app.modules.choufly import contexte
-from app.modules.choufly.anonymisation import Masque, Repertoire, masquer_colonnes_assurance
+from app.modules.choufly.anonymisation import Masque, Repertoire, pseudonymiser_resultat
 from app.modules.choufly.ia import IaIndisponible, Traduction
 from app.modules.choufly.repository import ChouflyRepository
 from app.modules.choufly.securite import RequeteRefusee, valider_sql
@@ -197,7 +197,7 @@ class ChouflyService:
 
     def _reponse(self, entree: dict, t: dict, noms: list[str], lignes: list[tuple], duree: int) -> dict:
         tronque = len(lignes) > PLAFOND_LIGNES
-        lignes = masquer_colonnes_assurance(noms, lignes[:PLAFOND_LIGNES])
+        lignes = pseudonymiser_resultat(noms, lignes[:PLAFOND_LIGNES], ChouflyService._repertoire)
         colonnes = colonnes_presentees(noms, t.get("colonnes") or [], lignes)
         return {
             "id": entree["id"], "le": entree["le"], "question": entree["question"],
@@ -290,6 +290,7 @@ class ChouflyService:
             raise ErreurChoufly("requete", entree.get("erreur") or "Pas de requête pour cette question.", 422)
         if not await self.repo.role_pret():
             raise ErreurChoufly("inactif", "Rôle choufly_lecture absent : lancer « alembic upgrade head ».", 503)
+        await self._masque()   # répertoire des noms chargé : le résultat est pseudonymisé
         try:
             sql, noms, lignes, duree = await self._executer(entree["sql"])
         except RequeteRefusee as e:
