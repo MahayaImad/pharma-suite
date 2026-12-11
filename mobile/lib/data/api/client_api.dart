@@ -4,16 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/connexion/application/session_controller.dart';
 
+/// Préfixe de l'application web (« / » ou « /pharma-suite/ »), fixé à la compilation (Dockerfile, BASE_HREF).
+const _baseHref = String.fromEnvironment('BASE_HREF', defaultValue: '/');
+
 /// Adresse de l'API.
 ///
 /// Version web : la page est servie par le serveur de l'officine, qui relaie
-/// `/api/` vers l'API (docker/ : service `web`) — même origine, rien à régler.
+/// `/api/` vers l'API (docker/ : service `web`) — même origine et même préfixe
+/// que l'application (https://mahaya.ddns.me/pharma-suite/api/v1 derrière le nginx du serveur).
 /// Android : l'adresse se fixe à la compilation,
 /// `flutter build apk --dart-define=API_URL=http://<serveur>:8000/api/v1`.
 String adresseApi() {
   const fixee = String.fromEnvironment('API_URL');
   if (fixee.isNotEmpty) return fixee;
-  if (kIsWeb) return '${Uri.base.origin}/api/v1';
+  if (kIsWeb) return Uri.base.resolve('${_baseHref}api/v1').toString();
   return 'http://192.168.100.33:8000/api/v1';
 }
 
