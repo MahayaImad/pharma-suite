@@ -28,7 +28,9 @@ RUN flutter pub get
 COPY . .
 # --no-web-resources-cdn : le moteur de rendu est servi par ce serveur, pas
 # téléchargé depuis Internet à chaque ouverture.
-RUN flutter build web --release --no-web-resources-cdn
+# Préfixe d'adresse de l'application (« / » à la racine, « /pharma-suite/ » derrière le nginx du serveur)
+ARG BASE_HREF=/
+RUN flutter build web --release --no-web-resources-cdn --base-href ${BASE_HREF}
 
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf

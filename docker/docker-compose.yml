@@ -17,7 +17,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d/
     ports:
-      - "5439:5432"
+      - "127.0.0.1:5439:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -32,7 +32,7 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   pgadmin:
     image: dpage/pgadmin4:latest
@@ -42,7 +42,7 @@ services:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@pharmasuite.local}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?PGADMIN_DEFAULT_PASSWORD manquant dans docker/.env}
     ports:
-      - "8085:80"
+      - "127.0.0.1:8085:80"
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,7 +71,7 @@ services:
       # production (l'application web passe par nginx, même origine).
       CORS_ORIGINS: ${CORS_ORIGINS:-}
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - ../backend/logs:/app/logs
     depends_on:
@@ -84,10 +84,12 @@ services:
     build:
       context: ../mobile
       network: host
+      args:
+        BASE_HREF: /pharma-suite/
     container_name: pharmasuite_web
     restart: unless-stopped
     ports:
-      - "${WEB_PORT:-8090}:80"
+      - "127.0.0.1:${WEB_PORT:-8090}:80"
     depends_on:
       - api
 
