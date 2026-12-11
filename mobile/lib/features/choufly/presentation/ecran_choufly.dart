@@ -14,6 +14,7 @@ import '../../../domain/format.dart';
 import '../../stock/presentation/elements_stock.dart';
 import '../application/choufly_providers.dart';
 import 'logo_choufly.dart';
+import 'menu_choufly.dart';
 
 /// Largeur à partir de laquelle « Mes questions » s'affiche à gauche.
 const _largeurDeuxVolets = 1000.0;
@@ -140,13 +141,14 @@ class _PrincipalState extends ConsumerState<_Principal> {
   }
 }
 
-class _EnTete extends StatelessWidget {
+class _EnTete extends ConsumerWidget {
   const _EnTete({required this.large});
   final bool large;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final portable = MediaQuery.sizeOf(context).width < largeurPc;
+    final autonome = ref.watch(chouflyAutonomeProvider);
     return Row(
       children: [
         LogoChoufly(taille: portable ? 30 : 40),
@@ -171,7 +173,9 @@ class _EnTete extends StatelessWidget {
               builder: (_) => FractionallySizedBox(heightFactor: 0.8, child: _Historique(dansVolet: true)),
             ),
           ),
-        if (portable)
+        if (autonome)
+          const MenuChouflyAutonome()
+        else if (portable)
           IconButton(
             tooltip: 'Retour',
             icon: const Icon(Icons.close),

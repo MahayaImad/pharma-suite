@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -29,11 +31,47 @@ android {
         versionName = flutter.versionName
     }
 
+    // Deux applications à partir du même code :
+    //   pharmasuite : l'application complète (lib/main.dart) ;
+    //   choufly     : Choufly seul, « by Synapse startup » (lib/main_choufly.dart).
+    // flutter build apk --flavor pharmasuite
+    // flutter build apk --flavor choufly -t lib/main_choufly.dart
+    flavorDimensions += "application"
+    productFlavors {
+        create("pharmasuite") {
+            dimension = "application"
+            applicationId = "dz.pharmasuite.pharmasuite"
+            manifestPlaceholders["nomApplication"] = "PharmaSuite"
+        }
+        create("choufly") {
+            dimension = "application"
+            applicationId = "dz.synapse.choufly"
+            manifestPlaceholders["nomApplication"] = "Choufly"
+        }
+    }
+
+    // Clé de signature : android/key.properties + app/synapse-release.jks, jamais
+    // committés (.gitignore). Sans eux, la release est signée avec la clé de
+    // debug ; mais Android refuse une mise à jour signée d'une autre clé : garder
+    // ces deux fichiers en lieu sûr et toujours signer avec eux.
+    val proprietesCle = Properties().apply {
+        val fichier = rootProject.file("key.properties")
+        if (fichier.exists()) fichier.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        if (proprietesCle.containsKey("storeFile")) {
+            create("release") {
+                storeFile = file(proprietesCle.getProperty("storeFile"))
+                storePassword = proprietesCle.getProperty("storePassword")
+                keyAlias = proprietesCle.getProperty("keyAlias")
+                keyPassword = proprietesCle.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }

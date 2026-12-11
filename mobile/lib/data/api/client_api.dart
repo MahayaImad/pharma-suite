@@ -21,11 +21,15 @@ String adresseApi() {
   return 'http://192.168.100.33:8000/api/v1';
 }
 
+/// Adresse de l'API utilisée par les clients HTTP. L'application Choufly
+/// (`main_choufly.dart`) la remplace par l'adresse publique du serveur.
+final adresseApiProvider = Provider<String>((ref) => adresseApi());
+
 /// Client HTTP sans jeton, pour la connexion elle-même.
 final dioPublicProvider = Provider<Dio>(
   (ref) => Dio(
     BaseOptions(
-      baseUrl: adresseApi(),
+      baseUrl: ref.watch(adresseApiProvider),
       connectTimeout: const Duration(seconds: 8),
       receiveTimeout: const Duration(seconds: 20),
     ),
@@ -38,7 +42,7 @@ final dioPublicProvider = Provider<Dio>(
 final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
     BaseOptions(
-      baseUrl: adresseApi(),
+      baseUrl: ref.watch(adresseApiProvider),
       connectTimeout: const Duration(seconds: 8),
       receiveTimeout: const Duration(seconds: 30),
     ),

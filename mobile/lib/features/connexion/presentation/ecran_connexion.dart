@@ -26,7 +26,7 @@ class EcranConnexion extends StatelessWidget {
               children: [
                 Expanded(child: _Volet(compact: false)),
                 Expanded(
-                  child: _FondDoux(child: Center(child: _Formulaire())),
+                  child: _FondDoux(child: Center(child: FormulaireConnexion())),
                 ),
               ],
             )
@@ -36,7 +36,7 @@ class EcranConnexion extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SizedBox(height: 340, child: _Volet(compact: true)),
-                    Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 32), child: _Formulaire()),
+                    Padding(padding: EdgeInsets.fromLTRB(20, 26, 20, 32), child: FormulaireConnexion()),
                   ],
                 ),
               ),
@@ -165,14 +165,24 @@ class _FondDoux extends StatelessWidget {
   }
 }
 
-class _Formulaire extends ConsumerStatefulWidget {
-  const _Formulaire();
+/// Formulaire « utilisateur + mot de passe » : ouvre la session, le routeur
+/// fait le reste. Repris par l'application Choufly (couleur et titre à elle).
+class FormulaireConnexion extends ConsumerStatefulWidget {
+  const FormulaireConnexion({
+    super.key,
+    this.couleur = _bleu,
+    this.titre = 'Connexion',
+    this.sousTitre = 'Avec votre compte EASYPHARM',
+  });
+
+  final Color couleur;
+  final String titre, sousTitre;
 
   @override
-  ConsumerState<_Formulaire> createState() => _EtatFormulaire();
+  ConsumerState<FormulaireConnexion> createState() => _EtatFormulaire();
 }
 
-class _EtatFormulaire extends ConsumerState<_Formulaire> {
+class _EtatFormulaire extends ConsumerState<FormulaireConnexion> {
   final _cle = GlobalKey<FormState>();
   final _utilisateur = TextEditingController();
   final _motDePasse = TextEditingController();
@@ -222,7 +232,7 @@ class _EtatFormulaire extends ConsumerState<_Formulaire> {
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: _bleu, width: 1.5),
+      borderSide: BorderSide(color: widget.couleur, width: 1.5),
     ),
   );
 
@@ -238,9 +248,9 @@ class _EtatFormulaire extends ConsumerState<_Formulaire> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Connexion',
-                style: TextStyle(
+              Text(
+                widget.titre,
+                style: const TextStyle(
                   fontFamily: _titre,
                   fontWeight: FontWeight.w700,
                   fontSize: 32,
@@ -249,7 +259,7 @@ class _EtatFormulaire extends ConsumerState<_Formulaire> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text('Avec votre compte EASYPHARM', style: TextStyle(fontSize: 15, color: Color(0xFF55657D))),
+              Text(widget.sousTitre, style: const TextStyle(fontSize: 15, color: Color(0xFF55657D))),
               const SizedBox(height: 26),
               if (_erreur != null) ...[_MessageErreur(_erreur!), const SizedBox(height: 16)],
               const Text('Utilisateur', style: etiquette),
@@ -295,8 +305,8 @@ class _EtatFormulaire extends ConsumerState<_Formulaire> {
                   key: const ValueKey('bouton-connexion'),
                   onPressed: _enCours ? null : _envoyer,
                   style: FilledButton.styleFrom(
-                    backgroundColor: _bleu,
-                    disabledBackgroundColor: _bleu.withValues(alpha: .7),
+                    backgroundColor: widget.couleur,
+                    disabledBackgroundColor: widget.couleur.withValues(alpha: .7),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     textStyle: const TextStyle(fontFamily: _titre, fontWeight: FontWeight.w600, fontSize: 16),
                   ),

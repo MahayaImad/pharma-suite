@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Appels à l'API (sans elle, la version release ne joint pas le serveur). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="pharmasuite"
+        android:label="${nomApplication}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

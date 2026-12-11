@@ -84,8 +84,31 @@ flutter analyze
 flutter test
 flutter run -d chrome                                   # développement
 flutter build web --release --no-web-resources-cdn      # version web
-flutter build apk --release                             # Android
+flutter build apk --release --flavor pharmasuite       # Android : PharmaSuite
+flutter build apk --release --flavor choufly -t lib/main_choufly.dart   # Android : Choufly seul
 ```
+
+### Deux applications Android
+
+Le même code donne deux applications, installables côte à côte (flavors
+Gradle, `android/app/build.gradle.kts`) :
+
+| Flavor | Point d'entrée | Application | Nom |
+|---|---|---|---|
+| `pharmasuite` | `lib/main.dart` | `dz.pharmasuite.pharmasuite` | PharmaSuite |
+| `choufly` | `lib/main_choufly.dart` | `dz.synapse.choufly` | Choufly, *by Synapse startup* |
+
+**Choufly seul** : connexion (compte PharmaSuite), puis l'écran Choufly, avec un
+menu « À propos » et « Se déconnecter ». Réservé au titulaire, comme dans
+PharmaSuite. Icône et écran de démarrage : `android/app/src/choufly/res/`. Il
+joint l'API à l'adresse publique `https://mahaya.ddns.me/pharma-suite/api/v1`
+par défaut ; une autre se fixe à la compilation :
+`--dart-define=API_URL=https://<serveur>/pharma-suite/api/v1`.
+
+**Signature** : `android/key.properties` et `android/app/synapse-release.jks`
+(jamais committés). Sans eux, la release est signée avec la clé de debug du
+poste, et Android refusera la mise à jour d'une application installée avec
+l'autre clé : les garder en lieu sûr et signer toujours avec eux.
 
 ### Sans installer Flutter : par Docker
 

@@ -69,3 +69,7 @@ class ControleurChoufly extends Notifier<ResultatChoufly> {
 }
 
 final controleurChouflyProvider = NotifierProvider<ControleurChoufly, ResultatChoufly>(ControleurChoufly.new);
+
+/// Vrai dans l'application Choufly seule (`main_choufly.dart`) : l'écran n'a
+/// pas de « retour » vers PharmaSuite mais un menu (à propos, déconnexion).
+final chouflyAutonomeProvider = Provider<bool>((ref) => false);

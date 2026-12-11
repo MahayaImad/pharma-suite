@@ -92,7 +92,12 @@ Préférences ne gardent que le thème, ces deux entrées et « Se déconnecter 
 (seul accès à la déconnexion sur portable). Interface en français (`flutter_localizations`). Riverpod, go_router, shared_preferences, Dio (client authentifié :
 jeton ajouté, déconnexion sur 401) et freezed (+ json_serializable, fichiers
 générés committés) sont en place ; **Drift et le hors-ligne n'existent pas
-encore**. La version web route par `#/` (ex. `/#/stock/5`). La photo de l'écran de connexion
+encore**. Deux applications Android à partir du même code (flavors Gradle) : `pharmasuite`
+(`lib/main.dart`) et `choufly` (`lib/main_choufly.dart`, `dz.synapse.choufly`,
+« Choufly by Synapse startup » : connexion puis l'écran Choufly seul, adresse
+publique de l'API par défaut) ; `flutter build apk` exige donc `--flavor`. Clé de
+signature dans `android/key.properties` + `android/app/synapse-release.jks`,
+jamais committés. La version web route par `#/` (ex. `/#/stock/5`). La photo de l'écran de connexion
 (`assets/images/connexion.webp`) est une image Envato filigranée, provisoire :
 licence à acheter avant la production. Voir `mobile/README.md`.
 La version web se construit avec `--no-web-resources-cdn` et embarque ses
