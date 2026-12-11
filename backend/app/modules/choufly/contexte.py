@@ -359,7 +359,25 @@ REGLES_METIER = """
     Factures Chifa détaillées : factures_chifa (no_assure, date_fact, mt_assure, mt_officine,
     annule = 0 pour les factures valables).
 
-27. Numéros d'assurance dans le résultat : sélectionne-les tels quels, dans une colonne
+27. Malades d'une maladie chronique servis un jour donné (« hypertendus », « diabétiques »,
+    « asthmatiques »…) : on les reconnaît à ce qu'on leur a vendu. Chemin :
+      sorties s JOIN sorties_produits sp ON sp.id_sortie = s.id
+      JOIN nomenclature n ON n.id = sp.id_nom
+      JOIN classe_maladie cm ON cm.prefix = LEFT(n.de_equiv, 2) || ' ' || SUBSTR(n.de_equiv, 3, 1)
+      JOIN maladies_chroniques mc ON mc.code = cm.code_maladie
+    puis filtrer mc.maladie : hypertendus = mc.maladie ILIKE '%hypertension%' (codes C006 et
+    C053, classes '06 B', '06 C', '06 F', '06 H') ; diabétiques ILIKE '%diab%' ;
+    asthmatiques ILIKE '%asthm%'. Sans ligne dans classe_maladie pour la maladie voulue, se
+    rabattre sur nomenclature_classification.designation de la classe (ex. 'ANTI-HYPERTENSEURS').
+    Un malade = s.id_client (hors 1, 2, 3, clients anonymes) avec s.client ; pour une vente
+    Chifa sans fiche client, le n° d'assuré vient de factures_chifa.no_facture =
+    s.no_facture_chifa (colonne no_assure). Une ligne par malade : nom ou n° d'assuré,
+    médicaments servis (string_agg DISTINCT sp.nom), montant, Chifa ou non.
+    « ce jeudi », « jeudi » : le jeudi le plus récent, aujourd'hui compris
+    (date du jour - ((ISODOW du jour - 4 + 7) % 7) jours) ; « jeudi dernier » : celui d'avant
+    si aujourd'hui est jeudi. Le week-end est le vendredi (et le samedi pour certains).
+
+28. Numéros d'assurance dans le résultat : sélectionne-les tels quels, dans une colonne
     dont le nom contient « assure » (ex. no_assure) ; Choufly masque lui-même leurs quatre
     derniers chiffres à l'affichage.
 """

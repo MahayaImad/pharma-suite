@@ -73,6 +73,10 @@ occasionnel occasionnels fidele fideles frequence passage passages dernierement 
 benefice benefices recette recettes depense depenses encaisse encaisses paye payes impaye
 impayes reste restant restants manque manquant manquants livraison livraisons livre livree
 inventaire comptage comptages ecart ecarts paie salaire salaires prime primes poste postes
+servi servis servie servies sert servir dispense dispenses delivre delivres hypertendu hypertendus
+hypertendue hypertendues hypertension diabetique diabetiques diabete asthmatique asthmatiques
+asthme cardiaque cardiaques epileptique epileptiques epilepsie cancereux cancer insuffisant
+insuffisants renal renaux thyroide thyroidien cholesterol tension glycemie insuline
 """.split()) | frozenset("""
 select from where and not group order having limit offset join left right inner outer full cross
 using case when then else end sum count avg min max round coalesce distinct between like ilike
