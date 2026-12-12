@@ -53,6 +53,10 @@ services:
       network: host
     container_name: pharmasuite_api
     restart: unless-stopped
+    # La clé Anthropic est lue directement dans docker/.env, pas dans le
+    # terminal : une variable ANTHROPIC_API_KEY vide exportée par le shell
+    # (~/.bashrc) ne peut plus désactiver Choufly.
+    env_file: .env
     environment:
       # Dans le réseau Docker, la base est le service « postgres », port interne.
       DB_HOST: postgres
@@ -64,9 +68,9 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans docker/.env}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY manquant dans docker/.env}
       SYNC_AGENT_PASSWORD: ${SYNC_AGENT_PASSWORD:?SYNC_AGENT_PASSWORD manquant dans docker/.env}
-      # Vide par défaut : Choufly désactivé. Seules la question et la structure
-      # de la base partent vers l'API ; les résultats restent ici.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # ANTHROPIC_API_KEY vient de env_file (vide : Choufly désactivé). Seules la
+      # question et la structure de la base partent vers l'API ; les résultats
+      # restent ici.
       # Origines autorisées à appeler l'API depuis un navigateur ; vide en
       # production (l'application web passe par nginx, même origine).
       CORS_ORIGINS: ${CORS_ORIGINS:-}
